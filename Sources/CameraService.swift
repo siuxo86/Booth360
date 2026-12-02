@@ -1,0 +1,186 @@
+import AVFoundation
+import SwiftUI
+
+extension AVCaptureConnection {
+    func setPortrait() {
+        if #available(iOS 17.0, *) {
+            if isVideoRotationAngleSupported(90) { videoRotationAngle = 90 }
+        } else if isVideoOrientationSupported {
+            videoOrientation = .portrait
+        }
+    }
+}
+
+/// Gestisce la fotocamera posteriore e la registrazione ad alto frame rate (fino a 240 fps)
+final class CameraService: NSObject, ObservableObject, AVCaptureFileOutputRecordingDelegate {
+    let session = AVCaptureSession()
+
+    @Published var authorized = false
+    @Published var activeFPS = 0
+    @Published var isRecording = false
+    @Published var errorText: String?
+
+    private let movieOutput = AVCaptureMovieFileOutput()
+    private let queue = DispatchQueue(label: "booth.camera")
+    private var device: AVCaptureDevice?
+    private var completion: ((Result<URL, Error>) -> Void)?
+
+    // MARK: - Avvio
+
+    func requestAndConfigure(targetFPS: Int) {
+        switch AVCaptureDevice.authorizationStatus(for: .video) {
+        case .authorized:
+            configure(targetFPS)
+        case .notDetermined:
+            AVCaptureDevice.requestAccess(for: .video) { ok in
+                if ok {
+                    self.configure(targetFPS)
+                } else {
+                    DispatchQueue.main.async { self.errorText = "Permesso fotocamera negato" }
+                }
+            }
+        default:
+            DispatchQueue.main.async {
+                self.errorText = "Permesso fotocamera negato: abilitalo in Impostazioni > Booth360"
+            }
+        }
+    }
+
+    private func configure(_ targetFPS: Int) {
+        queue.async {
+            if self.session.inputs.isEmpty {
+                self.session.beginConfiguration()
+                guard let dev = AVCaptureDevice.default(.builtInWideAngleCamera, for: .video, position: .back),
+                      let input = try? AVCaptureDeviceInput(device: dev),
+                      self.session.canAddInput(input) else {
+                    self.session.commitConfiguration()
+                    DispatchQueue.main.async { self.errorText = "Fotocamera non disponibile" }
+                    return
+                }
+                self.session.addInput(input)
+                self.device = dev
+                if self.session.canAddOutput(self.movieOutput) {
+                    self.session.addOutput(self.movieOutput)
+                }
+                self.session.commitConfiguration()
+            }
+            self.applyFormat(targetFPS)
+            if !self.session.isRunning { self.session.startRunning() }
+            DispatchQueue.main.async {
+                self.authorized = true
+                self.errorText = nil
+            }
+        }
+    }
+
+    func setTargetFPS(_ fps: Int) {
+        queue.async { self.applyFormat(fps) }
+    }
+
+    /// Sceglie il formato 1080p (o 720p) che supporta i fps richiesti, altrimenti il massimo disponibile
+    private func applyFormat(_ target: Int) {
+        guard let dev = device else { return }
+
+        func maxFPS(_ f: AVCaptureDevice.Format) -> Double {
+            f.videoSupportedFrameRateRanges.map { $0.maxFrameRate }.max() ?? 0
+        }
+        func width(_ f: AVCaptureDevice.Format) -> Int32 {
+            CMVideoFormatDescriptionGetDimensions(f.formatDescription).width
+        }
+        func is8bit(_ f: AVCaptureDevice.Format) -> Bool {
+            CMFormatDescriptionGetMediaSubType(f.formatDescription) == kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange
+        }
+
+        let usable = dev.formats.filter { width($0) >= 1280 && width($0) <= 1920 }
+        let sdr = usable.filter(is8bit)
+        let pool = sdr.isEmpty ? usable : sdr
+        let supporting = pool.filter { maxFPS($0) >= Double(target) }
+
+        guard let format = supporting.max(by: { width($0) < width($1) })
+                ?? pool.max(by: { maxFPS($0) < maxFPS($1) }) else { return }
+
+        let fps = Int(min(Double(target), maxFPS(format)).rounded())
+
+        do {
+            try dev.lockForConfiguration()
+            dev.activeFormat = format
+            let duration = CMTime(value: 1, timescale: CMTimeScale(fps))
+            dev.activeVideoMinFrameDuration = duration
+            dev.activeVideoMaxFrameDuration = duration
+            dev.unlockForConfiguration()
+            DispatchQueue.main.async { self.activeFPS = fps }
+        } catch {
+            DispatchQueue.main.async { self.errorText = "Impossibile impostare il formato video" }
+        }
+    }
+
+    // MARK: - Registrazione
+
+    func startRecording(completion: @escaping (Result<URL, Error>) -> Void) {
+        queue.async {
+            guard !self.movieOutput.isRecording, let conn = self.movieOutput.connection(with: .video) else {
+                completion(.failure(NSError(domain: "Booth360", code: 1,
+                                            userInfo: [NSLocalizedDescriptionKey: "La fotocamera non è pronta"])))
+                return
+            }
+            conn.setPortrait()
+            if conn.isVideoStabilizationSupported {
+                conn.preferredVideoStabilizationMode = .off   // telefono fisso sul braccio: niente crop
+            }
+            let url = FileManager.default.temporaryDirectory
+                .appendingPathComponent("rec-\(UUID().uuidString).mov")
+            self.completion = completion
+            self.movieOutput.startRecording(to: url, recordingDelegate: self)
+            DispatchQueue.main.async { self.isRecording = true }
+        }
+    }
+
+    func stopRecording() {
+        queue.async {
+            if self.movieOutput.isRecording { self.movieOutput.stopRecording() }
+        }
+    }
+
+    func fileOutput(_ output: AVCaptureFileOutput,
+                    didFinishRecordingTo outputFileURL: URL,
+                    from connections: [AVCaptureConnection],
+                    error: Error?) {
+        DispatchQueue.main.async { self.isRecording = false }
+        // Alcuni "errori" indicano comunque un file valido
+        let finishedOK = (error as NSError?)?.userInfo[AVErrorRecordingSuccessfullyFinishedKey] as? Bool ?? (error == nil)
+        let done = completion
+        completion = nil
+        if finishedOK {
+            done?(.success(outputFileURL))
+        } else {
+            done?(.failure(error ?? NSError(domain: "Booth360", code: 2)))
+        }
+    }
+}
+
+// MARK: - Anteprima
+
+struct CameraPreview: UIViewRepresentable {
+    let session: AVCaptureSession
+
+    func makeUIView(context: Context) -> PreviewView {
+        let view = PreviewView()
+        view.previewLayer.session = session
+        view.previewLayer.videoGravity = .resizeAspectFill
+        return view
+    }
+
+    func updateUIView(_ uiView: PreviewView, context: Context) {
+        uiView.previewLayer.connection?.setPortrait()
+    }
+}
+
+final class PreviewView: UIView {
+    override class var layerClass: AnyClass { AVCaptureVideoPreviewLayer.self }
+    var previewLayer: AVCaptureVideoPreviewLayer { layer as! AVCaptureVideoPreviewLayer }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        previewLayer.connection?.setPortrait()
+    }
+}

@@ -1,0 +1,28 @@
+name: Booth360
+options:
+  bundleIdPrefix: com.booth360
+  deploymentTarget:
+    iOS: "16.0"
+targets:
+  Booth360:
+    type: application
+    platform: iOS
+    sources:
+      - Sources
+    info:
+      path: Info.plist
+      properties:
+        CFBundleDisplayName: Booth360
+        UILaunchScreen: {}
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+        NSCameraUsageDescription: Serve per registrare i video della pedana 360.
+        NSPhotoLibraryAddUsageDescription: Serve per salvare i video nella libreria Foto.
+        NSLocalNetworkUsageDescription: Serve per far scaricare il video agli ospiti tramite QR code.
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.booth360.app
+        SWIFT_VERSION: "5.0"
+        TARGETED_DEVICE_FAMILY: "1"
+        MARKETING_VERSION: "1.0"
+        CURRENT_PROJECT_VERSION: "1"
