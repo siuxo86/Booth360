@@ -1,0 +1,41 @@
+name: Build IPA
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+
+jobs:
+  build:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Installa XcodeGen
+        run: brew install xcodegen
+
+      - name: Genera il progetto Xcode
+        run: xcodegen generate
+
+      - name: Compila (senza firma)
+        run: |
+          xcodebuild \
+            -project Booth360.xcodeproj \
+            -scheme Booth360 \
+            -configuration Release \
+            -sdk iphoneos \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY=""
+
+      - name: Crea il file IPA
+        run: |
+          mkdir Payload
+          cp -R build/Build/Products/Release-iphoneos/Booth360.app Payload/
+          zip -r -q Booth360.ipa Payload
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Booth360-ipa
+          path: Booth360.ipa
