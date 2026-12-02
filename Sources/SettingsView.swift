@@ -8,11 +8,39 @@ struct SettingsView: View {
 
     @State private var logoItem: PhotosPickerItem?
     @State private var pickMusic = false
+    @State private var confirmDelete = false
+
+    private var themeBinding: Binding<UUID> {
+        Binding(get: { settings.current.id }, set: { settings.selectedID = $0 })
+    }
+
+    private var nameBinding: Binding<String> {
+        Binding(get: { settings.current.name },
+                set: { n in settings.updateCurrent { $0.name = n } })
+    }
+
+    private var overlayModeBinding: Binding<OverlayMode> {
+        Binding(get: { settings.current.overlayMode },
+                set: { m in settings.updateCurrent { $0.overlayMode = m } })
+    }
 
     var body: some View {
         NavigationStack {
             Form {
+                Section("Tema evento") {
+                    Picker("Tema", selection: themeBinding) {
+                        ForEach(settings.themes) { Text($0.name).tag($0.id) }
+                    }
+                    TextField("Nome del tema", text: nameBinding)
+                    Button("Nuovo tema") { settings.addTheme() }
+                    if settings.themes.count > 1 {
+                        Button("Elimina questo tema", role: .destructive) { confirmDelete = true }
+                    }
+                }
+
                 Section {
+                    Toggle("Fotocamera frontale", isOn: $settings.useFrontCamera)
+                    Toggle("Specchia il video", isOn: $settings.mirrorVideo)
                     Stepper("Durata: \(settings.recordSeconds) s",
                             value: $settings.recordSeconds, in: 3...30)
                     Picker("Conto alla rovescia", selection: $settings.countdown) {
@@ -30,15 +58,15 @@ struct SettingsView: View {
                 } header: {
                     Text("Registrazione")
                 } footer: {
-                    Text("Per uno slow motion fluido usa 240 o 120 fps. Serve molta luce.")
+                    Text("Rampa: velocità normale, poi rallentatore al centro, poi di nuovo normale. Per uno slow motion fluido usa 240 o 120 fps e tanta luce.")
                 }
 
-                Section("Logo / cornice") {
-                    Picker("Overlay", selection: $settings.overlayMode) {
+                Section("Logo / cornice del tema") {
+                    Picker("Overlay", selection: overlayModeBinding) {
                         ForEach(OverlayMode.allCases) { Text($0.rawValue).tag($0) }
                     }
                     PhotosPicker("Scegli immagine (PNG trasparente)", selection: $logoItem, matching: .images)
-                    if let img = settings.overlayImage {
+                    if let img = settings.overlayImage(for: settings.current) {
                         HStack {
                             Image(uiImage: img)
                                 .resizable().scaledToFit()
@@ -50,11 +78,17 @@ struct SettingsView: View {
                     }
                 }
 
-                Section("Musica") {
-                    Button(settings.musicName ?? "Scegli un brano dai File") { pickMusic = true }
-                    if settings.musicURL != nil {
-                        Button("Rimuovi musica", role: .destructive) { settings.removeMusic() }
-                    }
+                Section {
+                    ForEach(settings.current.musicFiles, id: \.self) { Text($0) }
+                        .onDelete { offsets in
+                            let names = offsets.map { settings.current.musicFiles[$0] }
+                            names.forEach { settings.removeMusic($0) }
+                        }
+                    Button("Aggiungi brani dai File") { pickMusic = true }
+                } header: {
+                    Text("Musica del tema")
+                } footer: {
+                    Text("I brani si alternano uno dopo l'altro: un brano diverso a ogni video. Scorri a sinistra su un brano per toglierlo.")
                 }
             }
             .navigationTitle("Impostazioni")
@@ -71,8 +105,13 @@ struct SettingsView: View {
                     }
                 }
             }
-            .fileImporter(isPresented: $pickMusic, allowedContentTypes: [.audio]) { result in
-                if case .success(let url) = result { settings.setMusic(from: url) }
+            .fileImporter(isPresented: $pickMusic,
+                          allowedContentTypes: [.audio],
+                          allowsMultipleSelection: true) { result in
+                if case .success(let urls) = result { settings.addMusic(urls: urls) }
+            }
+            .confirmationDialog("Eliminare questo tema?", isPresented: $confirmDelete) {
+                Button("Elimina", role: .destructive) { settings.deleteCurrentTheme() }
             }
         }
     }
