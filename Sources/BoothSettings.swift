@@ -59,6 +59,7 @@ final class BoothSettings: ObservableObject {
     @Published var targetFPS: Int { didSet { ud.set(targetFPS, forKey: "targetFPS") } }
     @Published var useFrontCamera: Bool { didSet { ud.set(useFrontCamera, forKey: "useFrontCamera") } }
     @Published var mirrorVideo: Bool { didSet { ud.set(mirrorVideo, forKey: "mirrorVideo") } }
+    @Published var showZoom: Bool { didSet { ud.set(showZoom, forKey: "showZoom") } }
     @Published var themes: [Theme] { didSet { saveThemes() } }
     @Published var selectedID: UUID? { didSet { ud.set(selectedID?.uuidString, forKey: "selectedTheme") } }
 
@@ -74,6 +75,7 @@ final class BoothSettings: ObservableObject {
         targetFPS = ud.object(forKey: "targetFPS") as? Int ?? 120
         useFrontCamera = ud.object(forKey: "useFrontCamera") as? Bool ?? true
         mirrorVideo = ud.object(forKey: "mirrorVideo") as? Bool ?? false
+        showZoom = ud.object(forKey: "showZoom") as? Bool ?? false
 
         var loaded: [Theme] = []
         if let data = ud.data(forKey: "themes"),
