@@ -41,6 +41,7 @@ struct SettingsView: View {
                 Section {
                     Toggle("Fotocamera frontale", isOn: $settings.useFrontCamera)
                     Toggle("Specchia il video", isOn: $settings.mirrorVideo)
+                    Toggle("Mostra lo zoom", isOn: $settings.showZoom)
                     Stepper("Durata: \(settings.recordSeconds) s",
                             value: $settings.recordSeconds, in: 3...30)
                     Picker("Conto alla rovescia", selection: $settings.countdown) {
