@@ -4,25 +4,37 @@ enum SpeedOption: String, CaseIterable, Identifiable {
     case normal = "Normale"
     case half = "Slow ½"
     case quarter = "Slow ¼"
+    case ramp = "Rampa"
 
     var id: String { rawValue }
 
-    /// Di quanto si allunga la durata del video (2 = metà velocità)
+    /// Di quanto si allunga la durata del video (4 = un quarto di velocità)
     var factor: Double {
         switch self {
         case .normal: return 1
         case .half: return 2
-        case .quarter: return 4
+        case .quarter, .ramp: return 4
         }
     }
+
+    var isRamp: Bool { self == .ramp }
 }
 
-enum OverlayMode: String, CaseIterable, Identifiable {
+enum OverlayMode: String, CaseIterable, Identifiable, Codable {
     case none = "Nessuno"
     case logo = "Logo in basso"
     case frame = "Cornice intera"
 
     var id: String { rawValue }
+}
+
+/// Un tema evento: logo/cornice + brani musicali
+struct Theme: Identifiable, Codable, Equatable {
+    var id = UUID()
+    var name: String
+    var overlayMode: OverlayMode = .logo
+    var hasOverlay = false
+    var musicFiles: [String] = []
 }
 
 extension UIImage {
@@ -45,12 +57,12 @@ final class BoothSettings: ObservableObject {
     @Published var countdown: Int { didSet { ud.set(countdown, forKey: "countdown") } }
     @Published var speed: SpeedOption { didSet { ud.set(speed.rawValue, forKey: "speed") } }
     @Published var targetFPS: Int { didSet { ud.set(targetFPS, forKey: "targetFPS") } }
-    @Published var overlayMode: OverlayMode { didSet { ud.set(overlayMode.rawValue, forKey: "overlayMode") } }
-    @Published var overlayImage: UIImage?
-    @Published var musicURL: URL?
-    @Published var musicName: String?
+    @Published var useFrontCamera: Bool { didSet { ud.set(useFrontCamera, forKey: "useFrontCamera") } }
+    @Published var mirrorVideo: Bool { didSet { ud.set(mirrorVideo, forKey: "mirrorVideo") } }
+    @Published var themes: [Theme] { didSet { saveThemes() } }
+    @Published var selectedID: UUID? { didSet { ud.set(selectedID?.uuidString, forKey: "selectedTheme") } }
 
-    private var docs: URL {
+    private static var docs: URL {
         FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
     }
 
@@ -58,57 +70,116 @@ final class BoothSettings: ObservableObject {
         let ud = UserDefaults.standard
         recordSeconds = ud.object(forKey: "recordSeconds") as? Int ?? 10
         countdown = ud.object(forKey: "countdown") as? Int ?? 3
-        speed = SpeedOption(rawValue: ud.string(forKey: "speed") ?? "") ?? .half
+        speed = SpeedOption(rawValue: ud.string(forKey: "speed") ?? "") ?? .ramp
         targetFPS = ud.object(forKey: "targetFPS") as? Int ?? 120
-        overlayMode = OverlayMode(rawValue: ud.string(forKey: "overlayMode") ?? "") ?? .logo
+        useFrontCamera = ud.object(forKey: "useFrontCamera") as? Bool ?? true
+        mirrorVideo = ud.object(forKey: "mirrorVideo") as? Bool ?? false
 
-        let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
-        if let data = try? Data(contentsOf: docs.appendingPathComponent("overlay.png")) {
-            overlayImage = UIImage(data: data)
+        var loaded: [Theme] = []
+        if let data = ud.data(forKey: "themes"),
+           let decoded = try? JSONDecoder().decode([Theme].self, from: data) {
+            loaded = decoded
         }
-        if let file = ud.string(forKey: "musicFile") {
-            let url = docs.appendingPathComponent(file)
-            if FileManager.default.fileExists(atPath: url.path) {
-                musicURL = url
-                musicName = ud.string(forKey: "musicName")
-            }
+        if loaded.isEmpty { loaded = [Theme(name: "Evento 1")] }
+        themes = loaded
+
+        if let s = ud.string(forKey: "selectedTheme"), let id = UUID(uuidString: s),
+           loaded.contains(where: { $0.id == id }) {
+            selectedID = id
+        } else {
+            selectedID = loaded[0].id
         }
+        saveThemes()
+    }
+
+    // MARK: - Temi
+
+    var current: Theme {
+        themes.first(where: { $0.id == selectedID }) ?? themes[0]
+    }
+
+    func updateCurrent(_ change: (inout Theme) -> Void) {
+        guard let i = themes.firstIndex(where: { $0.id == selectedID }) else { return }
+        change(&themes[i])
+    }
+
+    func addTheme() {
+        let t = Theme(name: "Evento \(themes.count + 1)")
+        themes.append(t)
+        selectedID = t.id
+    }
+
+    func deleteCurrentTheme() {
+        guard themes.count > 1, let i = themes.firstIndex(where: { $0.id == selectedID }) else { return }
+        try? FileManager.default.removeItem(at: folder(for: themes[i]))
+        themes.remove(at: i)
+        selectedID = themes[0].id
+    }
+
+    private func saveThemes() {
+        if let data = try? JSONEncoder().encode(themes) {
+            ud.set(data, forKey: "themes")
+        }
+    }
+
+    private func folder(for theme: Theme) -> URL {
+        let url = Self.docs.appendingPathComponent("themes/\(theme.id.uuidString)", isDirectory: true)
+        try? FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+        return url
+    }
+
+    // MARK: - Logo / cornice
+
+    func overlayImage(for theme: Theme) -> UIImage? {
+        guard theme.hasOverlay,
+              let data = try? Data(contentsOf: folder(for: theme).appendingPathComponent("overlay.png"))
+        else { return nil }
+        return UIImage(data: data)
     }
 
     func setOverlay(data: Data) {
-        guard let img = UIImage(data: data)?.normalized() else { return }
-        overlayImage = img
-        try? img.pngData()?.write(to: docs.appendingPathComponent("overlay.png"))
+        guard let img = UIImage(data: data)?.normalized(), let png = img.pngData() else { return }
+        try? png.write(to: folder(for: current).appendingPathComponent("overlay.png"))
+        updateCurrent { $0.hasOverlay = true }
     }
 
     func removeOverlay() {
-        overlayImage = nil
-        try? FileManager.default.removeItem(at: docs.appendingPathComponent("overlay.png"))
+        try? FileManager.default.removeItem(at: folder(for: current).appendingPathComponent("overlay.png"))
+        updateCurrent { $0.hasOverlay = false }
     }
 
-    func setMusic(from url: URL) {
-        let access = url.startAccessingSecurityScopedResource()
-        defer { if access { url.stopAccessingSecurityScopedResource() } }
+    // MARK: - Musica
 
-        removeMusic()
-        let ext = url.pathExtension.isEmpty ? "m4a" : url.pathExtension
-        let dest = docs.appendingPathComponent("music.\(ext)")
-        do {
-            try FileManager.default.copyItem(at: url, to: dest)
-        } catch {
-            return
+    func addMusic(urls: [URL]) {
+        let dir = folder(for: current)
+        var added: [String] = []
+        for url in urls {
+            let access = url.startAccessingSecurityScopedResource()
+            defer { if access { url.stopAccessingSecurityScopedResource() } }
+            let name = url.lastPathComponent
+            let dest = dir.appendingPathComponent(name)
+            try? FileManager.default.removeItem(at: dest)
+            if (try? FileManager.default.copyItem(at: url, to: dest)) != nil {
+                added.append(name)
+            }
         }
-        musicURL = dest
-        musicName = url.lastPathComponent
-        ud.set(dest.lastPathComponent, forKey: "musicFile")
-        ud.set(url.lastPathComponent, forKey: "musicName")
+        updateCurrent { t in
+            for n in added where !t.musicFiles.contains(n) { t.musicFiles.append(n) }
+        }
     }
 
-    func removeMusic() {
-        if let u = musicURL { try? FileManager.default.removeItem(at: u) }
-        musicURL = nil
-        musicName = nil
-        ud.removeObject(forKey: "musicFile")
-        ud.removeObject(forKey: "musicName")
+    func removeMusic(_ name: String) {
+        try? FileManager.default.removeItem(at: folder(for: current).appendingPathComponent(name))
+        updateCurrent { $0.musicFiles.removeAll { $0 == name } }
+    }
+
+    /// Prossimo brano del tema, uno dopo l'altro (a rotazione)
+    func nextMusicURL() -> URL? {
+        let t = current
+        guard !t.musicFiles.isEmpty else { return nil }
+        let key = "musicIndex-\(t.id.uuidString)"
+        let i = ud.integer(forKey: key) % t.musicFiles.count
+        ud.set(i + 1, forKey: key)
+        return folder(for: t).appendingPathComponent(t.musicFiles[i])
     }
 }
