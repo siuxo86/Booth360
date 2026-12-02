@@ -91,12 +91,14 @@ struct ContentView: View {
                     Text(err).padding().background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 12))
                 }
                 Spacer()
-                HStack {
-                    Image(systemName: "minus.magnifyingglass")
-                    Slider(value: $zoom, in: 1...4)
-                    Image(systemName: "plus.magnifyingglass")
+                if settings.showZoom {
+                    HStack {
+                        Image(systemName: "minus.magnifyingglass")
+                        Slider(value: $zoom, in: 1...4)
+                        Image(systemName: "plus.magnifyingglass")
+                    }
+                    .padding(.horizontal, 40)
                 }
-                .padding(.horizontal, 40)
                 Button(action: startBooth) {
                     ZStack {
                         Circle().stroke(Color.white, lineWidth: 4).frame(width: 90, height: 90)
