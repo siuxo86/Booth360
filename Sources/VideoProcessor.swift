@@ -16,6 +16,8 @@ enum ProcessError: LocalizedError {
 
 struct ProcessOptions {
     var speedFactor: Double          // 1 = normale, 2 = metà velocità, 4 = un quarto
+    var ramp: Bool = false           // true = rampa: normale, lento al centro, normale
+    var mirror: Bool = false
     var overlay: UIImage?
     var overlayMode: OverlayMode
     var musicURL: URL?
@@ -46,18 +48,25 @@ enum VideoProcessor {
         let fullRange = CMTimeRange(start: .zero, duration: duration)
         try videoTrack.insertTimeRange(fullRange, of: srcTrack, at: .zero)
 
-        var outDuration = duration
-        if options.speedFactor != 1 {
-            outDuration = CMTimeMultiplyByFloat64(duration, multiplier: options.speedFactor)
-            comp.scaleTimeRange(fullRange, toDuration: outDuration)
+        if options.ramp {
+            VideoProcessor.applyRamp(to: comp, duration: duration, peak: options.speedFactor)
+        } else if options.speedFactor != 1 {
+            comp.scaleTimeRange(fullRange,
+                                toDuration: CMTimeMultiplyByFloat64(duration, multiplier: options.speedFactor))
         }
+        let outDuration = comp.duration
 
         // 2. Dimensione finale (tiene conto della rotazione verticale)
         let rotated = CGRect(origin: .zero, size: natural).applying(transform)
         let renderSize = CGSize(width: abs(rotated.width), height: abs(rotated.height))
 
         let layerInstruction = AVMutableVideoCompositionLayerInstruction(assetTrack: videoTrack)
-        layerInstruction.setTransform(transform, at: .zero)
+        var finalTransform = transform
+        if options.mirror {
+            finalTransform = transform.concatenating(
+                CGAffineTransform(a: -1, b: 0, c: 0, d: 1, tx: renderSize.width, ty: 0))
+        }
+        layerInstruction.setTransform(finalTransform, at: .zero)
 
         let instruction = AVMutableVideoCompositionInstruction()
         instruction.timeRange = CMTimeRange(start: .zero, duration: outDuration)
@@ -152,6 +161,36 @@ enum VideoProcessor {
         }
         progress(1)
         return outURL
+    }
+}
+
+extension VideoProcessor {
+    /// Rampa di velocità: normale → rallenta gradualmente → resta lento al centro → riaccelera → normale
+    static func applyRamp(to comp: AVMutableComposition, duration: CMTime, peak: Double) {
+        let timescale: CMTimeScale = 600
+        let total = Double(Int64((duration.seconds * Double(timescale)).rounded()))
+        func tick(_ fraction: Double) -> Int64 { Int64((total * fraction).rounded()) }
+
+        // Confini (in frazioni del video originale) e fattore di rallentamento di ogni tratto
+        let fractions: [Double] = [0.20, 0.2375, 0.275, 0.3125, 0.35, 0.65, 0.6875, 0.725, 0.7625, 0.80]
+        let steps = 4.0
+        var factors: [Double] = []
+        for i in 0..<4 { factors.append(1 + (peak - 1) * (Double(i) + 0.5) / steps) }
+        factors.append(peak)
+        for j in 0..<4 { factors.append(1 + (peak - 1) * (1 - (Double(j) + 0.5) / steps)) }
+
+        // Dal fondo verso l'inizio, così i tratti precedenti restano al loro posto
+        for k in (0..<factors.count).reversed() {
+            let start = tick(fractions[k])
+            let end = tick(fractions[k + 1])
+            let length = end - start
+            guard length > 0 else { continue }
+            let newLength = Int64((Double(length) * factors[k]).rounded())
+            comp.scaleTimeRange(
+                CMTimeRange(start: CMTime(value: start, timescale: timescale),
+                            duration: CMTime(value: length, timescale: timescale)),
+                toDuration: CMTime(value: newLength, timescale: timescale))
+        }
     }
 }
 
