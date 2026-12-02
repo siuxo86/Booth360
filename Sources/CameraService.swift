@@ -27,14 +27,14 @@ final class CameraService: NSObject, ObservableObject, AVCaptureFileOutputRecord
 
     // MARK: - Avvio
 
-    func requestAndConfigure(targetFPS: Int) {
+    func requestAndConfigure(targetFPS: Int, front: Bool) {
         switch AVCaptureDevice.authorizationStatus(for: .video) {
         case .authorized:
-            configure(targetFPS)
+            configure(targetFPS, front: front)
         case .notDetermined:
             AVCaptureDevice.requestAccess(for: .video) { ok in
                 if ok {
-                    self.configure(targetFPS)
+                    self.configure(targetFPS, front: front)
                 } else {
                     DispatchQueue.main.async { self.errorText = "Permesso fotocamera negato" }
                 }
@@ -46,19 +46,27 @@ final class CameraService: NSObject, ObservableObject, AVCaptureFileOutputRecord
         }
     }
 
-    private func configure(_ targetFPS: Int) {
+    private var currentPosition: AVCaptureDevice.Position = .unspecified
+
+    private func configure(_ targetFPS: Int, front: Bool) {
         queue.async {
-            if self.session.inputs.isEmpty {
+            let position: AVCaptureDevice.Position = front ? .front : .back
+            if self.session.inputs.isEmpty || self.currentPosition != position {
+                guard let dev = AVCaptureDevice.default(.builtInWideAngleCamera, for: .video, position: position),
+                      let input = try? AVCaptureDeviceInput(device: dev) else {
+                    DispatchQueue.main.async { self.errorText = "Fotocamera non disponibile" }
+                    return
+                }
                 self.session.beginConfiguration()
-                guard let dev = AVCaptureDevice.default(.builtInWideAngleCamera, for: .video, position: .back),
-                      let input = try? AVCaptureDeviceInput(device: dev),
-                      self.session.canAddInput(input) else {
+                for old in self.session.inputs { self.session.removeInput(old) }
+                guard self.session.canAddInput(input) else {
                     self.session.commitConfiguration()
                     DispatchQueue.main.async { self.errorText = "Fotocamera non disponibile" }
                     return
                 }
                 self.session.addInput(input)
                 self.device = dev
+                self.currentPosition = position
                 if self.session.canAddOutput(self.movieOutput) {
                     self.session.addOutput(self.movieOutput)
                 }
@@ -75,6 +83,19 @@ final class CameraService: NSObject, ObservableObject, AVCaptureFileOutputRecord
 
     func setTargetFPS(_ fps: Int) {
         queue.async { self.applyFormat(fps) }
+    }
+
+    func setZoom(_ factor: Double) {
+        queue.async {
+            guard let dev = self.device else { return }
+            let maxZoom = min(Double(dev.activeFormat.videoMaxZoomFactor), 4)
+            let zoom = max(1, min(factor, maxZoom))
+            do {
+                try dev.lockForConfiguration()
+                dev.videoZoomFactor = CGFloat(zoom)
+                dev.unlockForConfiguration()
+            } catch {}
+        }
     }
 
     /// Sceglie il formato 1080p (o 720p) che supporta i fps richiesti, altrimenti il massimo disponibile
@@ -104,6 +125,7 @@ final class CameraService: NSObject, ObservableObject, AVCaptureFileOutputRecord
         do {
             try dev.lockForConfiguration()
             dev.activeFormat = format
+            dev.videoZoomFactor = 1
             let duration = CMTime(value: 1, timescale: CMTimeScale(fps))
             dev.activeVideoMinFrameDuration = duration
             dev.activeVideoMaxFrameDuration = duration
