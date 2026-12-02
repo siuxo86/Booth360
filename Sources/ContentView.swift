@@ -20,6 +20,7 @@ struct ContentView: View {
     @State private var showSettings = false
     @State private var errorMessage: String?
     @State private var savedToPhotos = false
+    @State private var zoom = 1.0
 
     var body: some View {
         ZStack {
@@ -34,11 +35,16 @@ struct ContentView: View {
             }
         }
         .onAppear {
-            camera.requestAndConfigure(targetFPS: settings.targetFPS)
+            camera.requestAndConfigure(targetFPS: settings.targetFPS, front: settings.useFrontCamera)
             server.start()
             UIApplication.shared.isIdleTimerDisabled = true   // schermo sempre acceso durante l'evento
         }
         .onChange(of: settings.targetFPS) { camera.setTargetFPS($0) }
+        .onChange(of: settings.useFrontCamera) { front in
+            zoom = 1
+            camera.requestAndConfigure(targetFPS: settings.targetFPS, front: front)
+        }
+        .onChange(of: zoom) { camera.setZoom($0) }
         .sheet(isPresented: $showSettings) { SettingsView(settings: settings) }
         .alert("Errore", isPresented: Binding(get: { errorMessage != nil },
                                               set: { if !$0 { errorMessage = nil } })) {
@@ -61,6 +67,17 @@ struct ContentView: View {
                         .padding(8)
                         .background(.ultraThinMaterial, in: Capsule())
                     Spacer()
+                    Menu {
+                        ForEach(settings.themes) { t in
+                            Button(t.name) { settings.selectedID = t.id }
+                        }
+                    } label: {
+                        Label(settings.current.name, systemImage: "sparkles")
+                            .font(.caption.bold())
+                            .padding(8)
+                            .background(.ultraThinMaterial, in: Capsule())
+                    }
+                    Spacer()
                     Button { showSettings = true } label: {
                         Image(systemName: "gearshape.fill")
                             .font(.title2)
@@ -74,6 +91,12 @@ struct ContentView: View {
                     Text(err).padding().background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 12))
                 }
                 Spacer()
+                HStack {
+                    Image(systemName: "minus.magnifyingglass")
+                    Slider(value: $zoom, in: 1...4)
+                    Image(systemName: "plus.magnifyingglass")
+                }
+                .padding(.horizontal, 40)
                 Button(action: startBooth) {
                     ZStack {
                         Circle().stroke(Color.white, lineWidth: 4).frame(width: 90, height: 90)
@@ -147,10 +170,13 @@ struct ContentView: View {
 
                 phase = .processing
                 progress = 0
+                let theme = settings.current
                 let options = ProcessOptions(speedFactor: settings.speed.factor,
-                                             overlay: settings.overlayImage,
-                                             overlayMode: settings.overlayMode,
-                                             musicURL: settings.musicURL)
+                                             ramp: settings.speed.isRamp,
+                                             mirror: settings.mirrorVideo,
+                                             overlay: settings.overlayImage(for: theme),
+                                             overlayMode: theme.overlayMode,
+                                             musicURL: settings.nextMusicURL())
                 let output = try await VideoProcessor.process(input: raw, options: options) { p in
                     Task { @MainActor in progress = p }
                 }
