@@ -1,6 +1,10 @@
 import AVFoundation
 import SwiftUI
 
+extension Notification.Name {
+    static let boothCameraReconfigured = Notification.Name("boothCameraReconfigured")
+}
+
 extension AVCaptureConnection {
     func setPortrait() {
         if #available(iOS 17.0, *) {
@@ -77,6 +81,7 @@ final class CameraService: NSObject, ObservableObject, AVCaptureFileOutputRecord
             DispatchQueue.main.async {
                 self.authorized = true
                 self.errorText = nil
+                NotificationCenter.default.post(name: .boothCameraReconfigured, object: nil)
             }
         }
     }
@@ -187,7 +192,7 @@ struct CameraPreview: UIViewRepresentable {
 
     func makeUIView(context: Context) -> PreviewView {
         let view = PreviewView()
-        view.previewLayer.session = session
+        view.attach(session)
         view.previewLayer.videoGravity = .resizeAspectFill
         return view
     }
@@ -200,6 +205,20 @@ struct CameraPreview: UIViewRepresentable {
 final class PreviewView: UIView {
     override class var layerClass: AnyClass { AVCaptureVideoPreviewLayer.self }
     var previewLayer: AVCaptureVideoPreviewLayer { layer as! AVCaptureVideoPreviewLayer }
+    private var observers: [NSObjectProtocol] = []
+
+    func attach(_ session: AVCaptureSession) {
+        previewLayer.session = session
+        // Ogni volta che la camera cambia (frontale/posteriore) la connessione viene ricreata: riapplica il verticale
+        for name in [Notification.Name.boothCameraReconfigured, .AVCaptureSessionDidStartRunning] {
+            let o = NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+                self?.previewLayer.connection?.setPortrait()
+            }
+            observers.append(o)
+        }
+    }
+
+    deinit { observers.forEach { NotificationCenter.default.removeObserver($0) } }
 
     override func layoutSubviews() {
         super.layoutSubviews()
