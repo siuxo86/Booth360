@@ -1,13 +1,59 @@
 import SwiftUI
 import PhotosUI
 import UniformTypeIdentifiers
+import AVFoundation
+
+enum ImportKind {
+    case music, anim, intro, outro
+
+    var types: [UTType] {
+        switch self {
+        case .music: return [.audio]
+        case .anim: return [.gif, .png, .movie]
+        case .intro, .outro: return [.movie]
+        }
+    }
+}
+
+final class MusicPreview: ObservableObject {
+    @Published var playing = false
+    private var player: AVAudioPlayer?
+
+    func toggle(url: URL?, start: Int) {
+        if playing {
+            player?.stop()
+            playing = false
+            return
+        }
+        guard let url, let p = try? AVAudioPlayer(contentsOf: url) else { return }
+        try? AVAudioSession.sharedInstance().setCategory(.playback)
+        try? AVAudioSession.sharedInstance().setActive(true)
+        p.currentTime = Double(start) < p.duration - 1 ? Double(start) : 0
+        p.play()
+        player = p
+        playing = true
+        DispatchQueue.main.asyncAfter(deadline: .now() + 12) { [weak self] in
+            if let self, self.player === p {
+                p.stop()
+                self.playing = false
+            }
+        }
+    }
+
+    func stop() {
+        player?.stop()
+        playing = false
+    }
+}
 
 struct SettingsView: View {
     @ObservedObject var settings: BoothSettings
     @Environment(\.dismiss) private var dismiss
 
     @State private var logoItem: PhotosPickerItem?
-    @State private var pickMusic = false
+    @State private var showImporter = false
+    @State private var importKind: ImportKind = .music
+    @StateObject private var preview = MusicPreview()
     @State private var confirmDelete = false
 
     private var themeBinding: Binding<UUID> {
@@ -22,6 +68,22 @@ struct SettingsView: View {
     private var overlayModeBinding: Binding<OverlayMode> {
         Binding(get: { settings.current.overlayMode },
                 set: { m in settings.updateCurrent { $0.overlayMode = m } })
+    }
+
+    @ViewBuilder
+    private func fileRow(_ title: String, name: String?, kind: ThemeFileKind, importer: ImportKind) -> some View {
+        HStack {
+            Button(name == nil ? "\(title): scegli…" : "\(title): cambia…") {
+                importKind = importer
+                showImporter = true
+            }
+            if let name {
+                Spacer()
+                Text(name).font(.caption).foregroundColor(.secondary)
+                Button("Rimuovi", role: .destructive) { settings.removeFile(kind) }
+                    .buttonStyle(.borderless)
+            }
+        }
     }
 
     var body: some View {
@@ -80,12 +142,62 @@ struct SettingsView: View {
                 }
 
                 Section {
+                    Picker("Effetto", selection: $settings.effect) {
+                        ForEach(EffectOption.allCases) { Text($0.rawValue).tag($0) }
+                    }
+                    Picker("Filtro", selection: $settings.filter) {
+                        ForEach(FilterOption.allCases) { Text($0.rawValue).tag($0) }
+                    }
+                } header: {
+                    Text("Effetti e filtri")
+                } footer: {
+                    Text("Reverse: il video al contrario. Boomerang: avanti e poi indietro. L'elaborazione dura un po' di più.")
+                }
+
+                Section {
+                    Toggle("Intro prima del video", isOn: $settings.useIntro)
+                    fileRow("Video intro", name: settings.current.introFile, kind: .intro, importer: .intro)
+                    Toggle("Outro dopo il video", isOn: $settings.useOutro)
+                    fileRow("Video outro", name: settings.current.outroFile, kind: .outro, importer: .outro)
+                } header: {
+                    Text("Intro e outro")
+                } footer: {
+                    Text("Se non scegli un video, l'app crea da sola una clip con il logo animato del tema (serve il logo caricato sopra).")
+                }
+
+                Section {
+                    Toggle("Usa overlay animato", isOn: $settings.useAnimOverlay)
+                    fileRow("File overlay", name: settings.current.animFile, kind: .anim, importer: .anim)
+                } header: {
+                    Text("Overlay animato")
+                } footer: {
+                    Text("GIF o PNG animato, oppure video MOV con trasparenza (HEVC con alpha). Prende il posto del logo fisso. «Cornice intera» lo mette a tutto schermo.")
+                }
+
+                Section {
+                    Toggle("Elaborazione in background", isOn: $settings.backgroundProcessing)
+                    Toggle("Luce (torcia / schermo)", isOn: $settings.useLight)
+                } header: {
+                    Text("Velocità e luce")
+                } footer: {
+                    Text("Background: finita la registrazione puoi girare subito il video dopo, mentre il precedente si elabora. Luce: con la fotocamera posteriore accende la torcia, con la frontale illumina lo schermo di bianco.")
+                }
+
+                Section {
                     ForEach(settings.current.musicFiles, id: \.self) { Text($0) }
                         .onDelete { offsets in
                             let names = offsets.map { settings.current.musicFiles[$0] }
                             names.forEach { settings.removeMusic($0) }
                         }
-                    Button("Aggiungi brani dai File") { pickMusic = true }
+                    Button("Aggiungi brani dai File") {
+                        importKind = .music
+                        showImporter = true
+                    }
+                    Stepper("Inizio musica: \(settings.musicStart) s", value: $settings.musicStart, in: 0...180)
+                    Button(preview.playing ? "Ferma anteprima" : "Anteprima musica dal punto scelto") {
+                        preview.toggle(url: settings.firstMusicURL(), start: settings.musicStart)
+                    }
+                    .disabled(settings.current.musicFiles.isEmpty)
                 } header: {
                     Text("Musica del tema")
                 } footer: {
@@ -106,11 +218,18 @@ struct SettingsView: View {
                     }
                 }
             }
-            .fileImporter(isPresented: $pickMusic,
-                          allowedContentTypes: [.audio],
-                          allowsMultipleSelection: true) { result in
-                if case .success(let urls) = result { settings.addMusic(urls: urls) }
+            .fileImporter(isPresented: $showImporter,
+                          allowedContentTypes: importKind.types,
+                          allowsMultipleSelection: importKind == .music) { result in
+                guard case .success(let urls) = result else { return }
+                switch importKind {
+                case .music: settings.addMusic(urls: urls)
+                case .anim: if let u = urls.first { settings.setFile(.anim, from: u) }
+                case .intro: if let u = urls.first { settings.setFile(.intro, from: u) }
+                case .outro: if let u = urls.first { settings.setFile(.outro, from: u) }
+                }
             }
+            .onDisappear { preview.stop() }
             .confirmationDialog("Eliminare questo tema?", isPresented: $confirmDelete) {
                 Button("Elimina", role: .destructive) { settings.deleteCurrentTheme() }
             }

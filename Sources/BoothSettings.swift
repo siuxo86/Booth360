@@ -28,6 +28,36 @@ enum OverlayMode: String, CaseIterable, Identifiable, Codable {
     var id: String { rawValue }
 }
 
+enum EffectOption: String, CaseIterable, Identifiable {
+    case none = "Nessuno"
+    case reverse = "Reverse"
+    case boomerang = "Boomerang"
+
+    var id: String { rawValue }
+}
+
+enum FilterOption: String, CaseIterable, Identifiable {
+    case none = "Nessuno"
+    case noir = "Bianco e nero"
+    case sepia = "Seppia"
+    case vivid = "Vivace"
+    case vintage = "Vintage"
+
+    var id: String { rawValue }
+}
+
+enum ThemeFileKind {
+    case anim, intro, outro
+
+    var base: String {
+        switch self {
+        case .anim: return "anim"
+        case .intro: return "intro"
+        case .outro: return "outro"
+        }
+    }
+}
+
 /// Un tema evento: logo/cornice + brani musicali
 struct Theme: Identifiable, Codable, Equatable {
     var id = UUID()
@@ -35,6 +65,9 @@ struct Theme: Identifiable, Codable, Equatable {
     var overlayMode: OverlayMode = .logo
     var hasOverlay = false
     var musicFiles: [String] = []
+    var animFile: String?
+    var introFile: String?
+    var outroFile: String?
 }
 
 extension UIImage {
@@ -60,6 +93,14 @@ final class BoothSettings: ObservableObject {
     @Published var useFrontCamera: Bool { didSet { ud.set(useFrontCamera, forKey: "useFrontCamera") } }
     @Published var mirrorVideo: Bool { didSet { ud.set(mirrorVideo, forKey: "mirrorVideo") } }
     @Published var showZoom: Bool { didSet { ud.set(showZoom, forKey: "showZoom") } }
+    @Published var effect: EffectOption { didSet { ud.set(effect.rawValue, forKey: "effect") } }
+    @Published var filter: FilterOption { didSet { ud.set(filter.rawValue, forKey: "filter") } }
+    @Published var useIntro: Bool { didSet { ud.set(useIntro, forKey: "useIntro") } }
+    @Published var useOutro: Bool { didSet { ud.set(useOutro, forKey: "useOutro") } }
+    @Published var useAnimOverlay: Bool { didSet { ud.set(useAnimOverlay, forKey: "useAnimOverlay") } }
+    @Published var backgroundProcessing: Bool { didSet { ud.set(backgroundProcessing, forKey: "backgroundProcessing") } }
+    @Published var useLight: Bool { didSet { ud.set(useLight, forKey: "useLight") } }
+    @Published var musicStart: Int { didSet { ud.set(musicStart, forKey: "musicStart") } }
     @Published var themes: [Theme] { didSet { saveThemes() } }
     @Published var selectedID: UUID? { didSet { ud.set(selectedID?.uuidString, forKey: "selectedTheme") } }
 
@@ -76,6 +117,14 @@ final class BoothSettings: ObservableObject {
         useFrontCamera = ud.object(forKey: "useFrontCamera") as? Bool ?? true
         mirrorVideo = ud.object(forKey: "mirrorVideo") as? Bool ?? false
         showZoom = ud.object(forKey: "showZoom") as? Bool ?? false
+        effect = EffectOption(rawValue: ud.string(forKey: "effect") ?? "") ?? .none
+        filter = FilterOption(rawValue: ud.string(forKey: "filter") ?? "") ?? .none
+        useIntro = ud.object(forKey: "useIntro") as? Bool ?? false
+        useOutro = ud.object(forKey: "useOutro") as? Bool ?? false
+        useAnimOverlay = ud.object(forKey: "useAnimOverlay") as? Bool ?? false
+        backgroundProcessing = ud.object(forKey: "backgroundProcessing") as? Bool ?? false
+        useLight = ud.object(forKey: "useLight") as? Bool ?? false
+        musicStart = ud.object(forKey: "musicStart") as? Int ?? 0
 
         var loaded: [Theme] = []
         if let data = ud.data(forKey: "themes"),
@@ -150,6 +199,48 @@ final class BoothSettings: ObservableObject {
         updateCurrent { $0.hasOverlay = false }
     }
 
+    // MARK: - Intro / outro / overlay animato
+
+    func fileURL(_ kind: ThemeFileKind, for theme: Theme) -> URL? {
+        let name: String?
+        switch kind {
+        case .anim: name = theme.animFile
+        case .intro: name = theme.introFile
+        case .outro: name = theme.outroFile
+        }
+        guard let name else { return nil }
+        let url = folder(for: theme).appendingPathComponent(name)
+        return FileManager.default.fileExists(atPath: url.path) ? url : nil
+    }
+
+    func setFile(_ kind: ThemeFileKind, from url: URL) {
+        let access = url.startAccessingSecurityScopedResource()
+        defer { if access { url.stopAccessingSecurityScopedResource() } }
+        removeFile(kind)
+        let name = "\(kind.base).\(url.pathExtension.lowercased())"
+        let dest = folder(for: current).appendingPathComponent(name)
+        try? FileManager.default.removeItem(at: dest)
+        guard (try? FileManager.default.copyItem(at: url, to: dest)) != nil else { return }
+        updateCurrent { t in
+            switch kind {
+            case .anim: t.animFile = name
+            case .intro: t.introFile = name
+            case .outro: t.outroFile = name
+            }
+        }
+    }
+
+    func removeFile(_ kind: ThemeFileKind) {
+        if let u = fileURL(kind, for: current) { try? FileManager.default.removeItem(at: u) }
+        updateCurrent { t in
+            switch kind {
+            case .anim: t.animFile = nil
+            case .intro: t.introFile = nil
+            case .outro: t.outroFile = nil
+            }
+        }
+    }
+
     // MARK: - Musica
 
     func addMusic(urls: [URL]) {
@@ -173,6 +264,11 @@ final class BoothSettings: ObservableObject {
     func removeMusic(_ name: String) {
         try? FileManager.default.removeItem(at: folder(for: current).appendingPathComponent(name))
         updateCurrent { $0.musicFiles.removeAll { $0 == name } }
+    }
+
+    func firstMusicURL() -> URL? {
+        guard let n = current.musicFiles.first else { return nil }
+        return folder(for: current).appendingPathComponent(n)
     }
 
     /// Prossimo brano del tema, uno dopo l'altro (a rotazione)

@@ -21,6 +21,12 @@ struct ContentView: View {
     @State private var errorMessage: String?
     @State private var savedToPhotos = false
     @State private var zoom = 1.0
+    @State private var queued = 0
+    @State private var lastResult: URL?
+    @State private var lastSaved = false
+    @State private var chain: Task<Void, Never>?
+    @State private var lightOn = false
+    @State private var savedBrightness: CGFloat?
 
     var body: some View {
         ZStack {
@@ -31,6 +37,12 @@ struct ContentView: View {
                 }
             } else {
                 CameraPreview(session: camera.session).ignoresSafeArea()
+                if lightOn && settings.useFrontCamera {
+                    Rectangle()
+                        .strokeBorder(Color.white, lineWidth: 80)
+                        .ignoresSafeArea()
+                        .allowsHitTesting(false)
+                }
                 overlayUI
             }
         }
@@ -91,6 +103,24 @@ struct ContentView: View {
                     Text(err).padding().background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 12))
                 }
                 Spacer()
+                if queued > 0 {
+                    Text("Elaborazione in corso… (\(queued))")
+                        .font(.caption.bold())
+                        .padding(8)
+                        .background(.ultraThinMaterial, in: Capsule())
+                }
+                if let url = lastResult {
+                    Button {
+                        savedToPhotos = lastSaved
+                        lastResult = nil
+                        phase = .result(url)
+                    } label: {
+                        Label("Ultimo video pronto", systemImage: "play.circle.fill")
+                            .font(.subheadline.bold())
+                            .padding(10)
+                            .background(.ultraThinMaterial, in: Capsule())
+                    }
+                }
                 if settings.showZoom {
                     HStack {
                         Image(systemName: "minus.magnifyingglass")
@@ -142,9 +172,67 @@ struct ContentView: View {
 
     // MARK: - Flusso: conto alla rovescia → registra → elabora → risultato
 
+    private func makeOptions(_ theme: Theme) -> ProcessOptions {
+        var o = ProcessOptions(speedFactor: settings.speed.factor,
+                               overlayMode: theme.overlayMode)
+        o.ramp = settings.speed.isRamp
+        o.mirror = settings.mirrorVideo
+        o.filter = settings.filter
+        o.effect = settings.effect
+        o.overlay = settings.overlayImage(for: theme)
+        if settings.useAnimOverlay { o.animatedOverlay = settings.fileURL(.anim, for: theme) }
+        if settings.useIntro {
+            o.introURL = settings.fileURL(.intro, for: theme)
+            o.introLogo = true
+        }
+        if settings.useOutro {
+            o.outroURL = settings.fileURL(.outro, for: theme)
+            o.outroLogo = true
+        }
+        o.musicURL = settings.nextMusicURL()
+        o.musicStart = Double(settings.musicStart)
+        return o
+    }
+
+    private func setLight(_ on: Bool) {
+        guard settings.useLight || !on else { return }
+        lightOn = on
+        if settings.useFrontCamera {
+            if on {
+                savedBrightness = UIScreen.main.brightness
+                UIScreen.main.brightness = 1
+            } else if let b = savedBrightness {
+                UIScreen.main.brightness = b
+                savedBrightness = nil
+            }
+        } else {
+            camera.setTorch(on)
+        }
+    }
+
+    private func enqueue(raw: URL, options: ProcessOptions) {
+        queued += 1
+        let previous = chain
+        chain = Task { @MainActor in
+            await previous?.value
+            do {
+                let output = try await VideoProcessor.process(input: raw, options: options) { _ in }
+                let saved = await PhotoSaver.save(output)
+                server.serve(output)
+                lastSaved = saved
+                lastResult = output
+            } catch {
+                errorMessage = error.localizedDescription
+            }
+            try? FileManager.default.removeItem(at: raw)
+            queued -= 1
+        }
+    }
+
     private func startBooth() {
         Task { @MainActor in
             do {
+                setLight(true)
                 if settings.countdown > 0 {
                     for n in stride(from: settings.countdown, to: 0, by: -1) {
                         phase = .countdown(n)
@@ -169,25 +257,27 @@ struct ContentView: View {
                     throw error
                 }
                 ticker.cancel()
+                setLight(false)
 
-                phase = .processing
-                progress = 0
-                let theme = settings.current
-                let options = ProcessOptions(speedFactor: settings.speed.factor,
-                                             ramp: settings.speed.isRamp,
-                                             mirror: settings.mirrorVideo,
-                                             overlay: settings.overlayImage(for: theme),
-                                             overlayMode: theme.overlayMode,
-                                             musicURL: settings.nextMusicURL())
-                let output = try await VideoProcessor.process(input: raw, options: options) { p in
-                    Task { @MainActor in progress = p }
+                let options = makeOptions(settings.current)
+
+                if settings.backgroundProcessing {
+                    phase = .idle
+                    enqueue(raw: raw, options: options)
+                } else {
+                    phase = .processing
+                    progress = 0
+                    let output = try await VideoProcessor.process(input: raw, options: options) { p in
+                        Task { @MainActor in progress = p }
+                    }
+                    try? FileManager.default.removeItem(at: raw)
+
+                    savedToPhotos = await PhotoSaver.save(output)
+                    server.serve(output)
+                    phase = .result(output)
                 }
-                try? FileManager.default.removeItem(at: raw)
-
-                savedToPhotos = await PhotoSaver.save(output)
-                server.serve(output)
-                phase = .result(output)
             } catch {
+                setLight(false)
                 errorMessage = error.localizedDescription
                 phase = .idle
             }

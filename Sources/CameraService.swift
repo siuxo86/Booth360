@@ -90,6 +90,18 @@ final class CameraService: NSObject, ObservableObject, AVCaptureFileOutputRecord
         queue.async { self.applyFormat(fps) }
     }
 
+    /// Torcia (solo fotocamera posteriore)
+    func setTorch(_ on: Bool) {
+        queue.async {
+            guard let dev = self.device, dev.hasTorch else { return }
+            do {
+                try dev.lockForConfiguration()
+                dev.torchMode = on ? .on : .off
+                dev.unlockForConfiguration()
+            } catch {}
+        }
+    }
+
     func setZoom(_ factor: Double) {
         queue.async {
             guard let dev = self.device else { return }

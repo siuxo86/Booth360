@@ -1,6 +1,7 @@
 import AVFoundation
 import UIKit
 import Photos
+import CoreImage
 
 enum ProcessError: LocalizedError {
     case noVideoTrack
@@ -18,35 +19,89 @@ struct ProcessOptions {
     var speedFactor: Double          // 1 = normale, 2 = metà velocità, 4 = un quarto
     var ramp: Bool = false           // true = rampa: normale, lento al centro, normale
     var mirror: Bool = false
+    var filter: FilterOption = .none
+    var effect: EffectOption = .none
     var overlay: UIImage?
     var overlayMode: OverlayMode
+    var animatedOverlay: URL?        // GIF / APNG / MOV con trasparenza
+    var introURL: URL?
+    var introLogo = false            // se true e manca il video, crea un'intro con il logo
+    var outroURL: URL?
+    var outroLogo = false
     var musicURL: URL?
+    var musicStart: Double = 0
     var outputFPS: Int = 60
 }
 
 enum VideoProcessor {
+    static let videoExts: Set<String> = ["mov", "mp4", "m4v"]
 
-    /// Applica slow motion, logo/cornice e musica; restituisce l'MP4 finale
+    /// Elabora il video: slow motion + filtro + specchio, poi overlay, poi effetti/intro/outro/musica
     static func process(input: URL,
                         options: ProcessOptions,
                         progress: @escaping (Float) -> Void) async throws -> URL {
 
+        let hasOverlay = options.animatedOverlay != nil
+            || (options.overlay != nil && options.overlayMode != .none)
+        let wantsIntro = options.introURL != nil || (options.introLogo && options.overlay != nil)
+        let wantsOutro = options.outroURL != nil || (options.outroLogo && options.overlay != nil)
+        let needs3 = options.effect != .none || wantsIntro || wantsOutro || options.musicURL != nil
+        let stages = Float(1 + (hasOverlay ? 1 : 0) + (needs3 ? 1 : 0))
+
+        let tmp = FileManager.default.temporaryDirectory
+        let id = UUID().uuidString
+        var current = input
+        var made: [URL] = []
+        var index: Float = 0
+
+        let s1 = tmp.appendingPathComponent("b1-\(id).mp4")
+        let i1 = index
+        try await stage1(input: input, options: options, outURL: s1) { progress((i1 + $0) / stages) }
+        current = s1
+        made.append(s1)
+        index += 1
+
+        if hasOverlay {
+            let s2 = tmp.appendingPathComponent("b2-\(id).mp4")
+            let i2 = index
+            try await stage2(input: current, options: options, outURL: s2) { progress((i2 + $0) / stages) }
+            current = s2
+            made.append(s2)
+            index += 1
+        }
+
+        if needs3 {
+            let s3 = tmp.appendingPathComponent("b3-\(id).mp4")
+            let i3 = index
+            try await stage3(main: current, options: options, outURL: s3, tag: id) { progress((i3 + $0) / stages) }
+            current = s3
+            made.append(s3)
+        }
+
+        for u in made where u != current { try? FileManager.default.removeItem(at: u) }
+        progress(1)
+        return current
+    }
+
+    // MARK: - Fase 1: rallentatore, specchio, filtro
+
+    private static func stage1(input: URL, options: ProcessOptions, outURL: URL,
+                               progress: @escaping (Float) -> Void) async throws {
         let asset = AVURLAsset(url: input)
-        guard let srcTrack = try await asset.loadTracks(withMediaType: .video).first else {
+        guard let src = try await asset.loadTracks(withMediaType: .video).first else {
             throw ProcessError.noVideoTrack
         }
         let duration = try await asset.load(.duration)
-        let transform = try await srcTrack.load(.preferredTransform)
-        let natural = try await srcTrack.load(.naturalSize)
+        let transform = try await src.load(.preferredTransform)
 
-        // 1. Composizione con video (e rallentatore)
         let comp = AVMutableComposition()
-        guard let videoTrack = comp.addMutableTrack(withMediaType: .video,
-                                                    preferredTrackID: kCMPersistentTrackID_Invalid) else {
+        guard let vt = comp.addMutableTrack(withMediaType: .video,
+                                            preferredTrackID: kCMPersistentTrackID_Invalid) else {
             throw ProcessError.noVideoTrack
         }
         let fullRange = CMTimeRange(start: .zero, duration: duration)
-        try videoTrack.insertTimeRange(fullRange, of: srcTrack, at: .zero)
+        try vt.insertTimeRange(fullRange, of: src, at: .zero)
+        vt.preferredTransform = transform
 
         if options.ramp {
             VideoProcessor.applyRamp(to: comp, duration: duration, peak: options.speedFactor)
@@ -54,31 +109,98 @@ enum VideoProcessor {
             comp.scaleTimeRange(fullRange,
                                 toDuration: CMTimeMultiplyByFloat64(duration, multiplier: options.speedFactor))
         }
-        let outDuration = comp.duration
 
-        // 2. Dimensione finale (tiene conto della rotazione verticale)
+        let mirror = options.mirror
+        let filter = options.filter
+        let vc = try await AVMutableVideoComposition.videoComposition(with: comp) { request in
+            let extent = request.sourceImage.extent
+            var image = request.sourceImage
+            if mirror {
+                image = image.transformed(by: CGAffineTransform(scaleX: -1, y: 1)
+                    .translatedBy(x: -extent.width - 2 * extent.minX, y: 0))
+            }
+            switch filter {
+            case .none: break
+            case .noir: image = image.applyingFilter("CIPhotoEffectNoir")
+            case .sepia: image = image.applyingFilter("CISepiaTone", parameters: [kCIInputIntensityKey: 0.9])
+            case .vivid: image = image.applyingFilter("CIColorControls",
+                                                      parameters: [kCIInputSaturationKey: 1.5, kCIInputContrastKey: 1.1])
+            case .vintage: image = image.applyingFilter("CIPhotoEffectInstant")
+            }
+            request.finish(with: image.cropped(to: extent), context: nil)
+        }
+        vc.frameDuration = CMTime(value: 1, timescale: CMTimeScale(options.outputFPS))
+
+        try await export(comp, videoComposition: vc, audioMix: nil, to: outURL, progress: progress)
+    }
+
+    // MARK: - Fase 2: logo / cornice / overlay animato
+
+    private static func stage2(input: URL, options: ProcessOptions, outURL: URL,
+                              progress: @escaping (Float) -> Void) async throws {
+        let asset = AVURLAsset(url: input)
+        guard let src = try await asset.loadTracks(withMediaType: .video).first else {
+            throw ProcessError.noVideoTrack
+        }
+        let duration = try await asset.load(.duration)
+        let transform = try await src.load(.preferredTransform)
+        let natural = try await src.load(.naturalSize)
+
+        let comp = AVMutableComposition()
+        guard let vt = comp.addMutableTrack(withMediaType: .video,
+                                            preferredTrackID: kCMPersistentTrackID_Invalid) else {
+            throw ProcessError.noVideoTrack
+        }
+        try vt.insertTimeRange(CMTimeRange(start: .zero, duration: duration), of: src, at: .zero)
+
         let rotated = CGRect(origin: .zero, size: natural).applying(transform)
         let renderSize = CGSize(width: abs(rotated.width), height: abs(rotated.height))
 
-        let layerInstruction = AVMutableVideoCompositionLayerInstruction(assetTrack: videoTrack)
-        var finalTransform = transform
-        if options.mirror {
-            finalTransform = transform.concatenating(
-                CGAffineTransform(a: -1, b: 0, c: 0, d: 1, tx: renderSize.width, ty: 0))
+        let mainLayer = AVMutableVideoCompositionLayerInstruction(assetTrack: vt)
+        mainLayer.setTransform(transform, at: .zero)
+        var layers: [AVVideoCompositionLayerInstruction] = [mainLayer]
+
+        // Overlay animato in formato video (MOV/MP4 con trasparenza): seconda traccia sopra al video
+        var gif: AnimatedImage?
+        if let anim = options.animatedOverlay {
+            if videoExts.contains(anim.pathExtension.lowercased()) {
+                let oa = AVURLAsset(url: anim)
+                if let ot = try await oa.loadTracks(withMediaType: .video).first,
+                   let oTrack = comp.addMutableTrack(withMediaType: .video,
+                                                     preferredTrackID: kCMPersistentTrackID_Invalid) {
+                    let od = try await oa.load(.duration)
+                    let osize = try await ot.load(.naturalSize)
+                    let otr = try await ot.load(.preferredTransform)
+                    if od.seconds > 0.1 {
+                        var cursor = CMTime.zero
+                        while cursor < duration {
+                            let seg = CMTimeMinimum(od, duration - cursor)
+                            try oTrack.insertTimeRange(CMTimeRange(start: .zero, duration: seg), of: ot, at: cursor)
+                            cursor = cursor + seg
+                        }
+                        let li = AVMutableVideoCompositionLayerInstruction(assetTrack: oTrack)
+                        li.setTransform(fit(otr, natural: osize, into: renderSize, fill: true), at: .zero)
+                        layers.insert(li, at: 0)
+                    }
+                }
+            } else {
+                gif = AnimatedImage.load(anim)
+            }
         }
-        layerInstruction.setTransform(finalTransform, at: .zero)
 
         let instruction = AVMutableVideoCompositionInstruction()
-        instruction.timeRange = CMTimeRange(start: .zero, duration: outDuration)
-        instruction.layerInstructions = [layerInstruction]
+        instruction.timeRange = CMTimeRange(start: .zero, duration: duration)
+        instruction.layerInstructions = layers
 
-        let videoComposition = AVMutableVideoComposition()
-        videoComposition.renderSize = renderSize
-        videoComposition.frameDuration = CMTime(value: 1, timescale: CMTimeScale(options.outputFPS))
-        videoComposition.instructions = [instruction]
+        let vc = AVMutableVideoComposition()
+        vc.renderSize = renderSize
+        vc.frameDuration = CMTime(value: 1, timescale: CMTimeScale(options.outputFPS))
+        vc.instructions = [instruction]
 
-        // 3. Logo o cornice sopra il video
-        if options.overlayMode != .none, let cg = options.overlay?.cgImage {
+        // Logo / cornice (statici) oppure GIF/APNG animato
+        let staticCG = options.overlay?.cgImage
+        let overlayCG = gif?.frames.first ?? (options.overlayMode != .none ? staticCG : nil)
+        if let cg = overlayCG {
             let parent = CALayer()
             parent.frame = CGRect(origin: .zero, size: renderSize)
             let videoLayer = CALayer()
@@ -87,10 +209,10 @@ enum VideoProcessor {
 
             let overlayLayer = CALayer()
             overlayLayer.contents = cg
-            switch options.overlayMode {
-            case .frame:
+            let mode: OverlayMode = options.overlayMode == .none ? .frame : options.overlayMode
+            if mode == .frame {
                 overlayLayer.frame = parent.frame
-            default:
+            } else {
                 let w = renderSize.width * 0.4
                 let h = w * CGFloat(cg.height) / CGFloat(cg.width)
                 // In questo contesto l'origine (0,0) è in basso a sinistra
@@ -98,32 +220,129 @@ enum VideoProcessor {
                                             y: renderSize.height * 0.05,
                                             width: w, height: h)
             }
+            if let gif, gif.frames.count > 1 {
+                let anim = CAKeyframeAnimation(keyPath: "contents")
+                anim.values = gif.frames.map { $0 as Any }
+                anim.keyTimes = gif.keyTimes
+                anim.duration = gif.total
+                anim.calculationMode = .discrete
+                anim.repeatCount = .infinity
+                anim.beginTime = AVCoreAnimationBeginTimeAtZero
+                anim.isRemovedOnCompletion = false
+                overlayLayer.add(anim, forKey: "gif")
+            }
             parent.addSublayer(overlayLayer)
-            videoComposition.animationTool = AVVideoCompositionCoreAnimationTool(
+            vc.animationTool = AVVideoCompositionCoreAnimationTool(
                 postProcessingAsVideoLayer: videoLayer, in: parent)
         }
 
-        // 4. Musica (ripetuta se più corta, con dissolvenza finale)
+        try await export(comp, videoComposition: vc, audioMix: nil, to: outURL, progress: progress)
+    }
+
+    // MARK: - Fase 3: reverse/boomerang, intro, outro, musica
+
+    private static func stage3(main: URL, options: ProcessOptions, outURL: URL, tag: String,
+                              progress: @escaping (Float) -> Void) async throws {
+        let tmp = FileManager.default.temporaryDirectory
+        var extras: [URL] = []
+        defer { extras.forEach { try? FileManager.default.removeItem(at: $0) } }
+
+        let mainAsset = AVURLAsset(url: main)
+        guard let mainTrack = try await mainAsset.loadTracks(withMediaType: .video).first else {
+            throw ProcessError.noVideoTrack
+        }
+        let mainNatural = try await mainTrack.load(.naturalSize)
+        let mainPref = try await mainTrack.load(.preferredTransform)
+        let r = CGRect(origin: .zero, size: mainNatural).applying(mainPref)
+        let renderSize = CGSize(width: abs(r.width), height: abs(r.height))
+
+        var parts: [URL] = []
+
+        // Intro
+        if let u = options.introURL {
+            parts.append(u)
+        } else if options.introLogo, let logo = options.overlay {
+            let u = tmp.appendingPathComponent("intro-\(tag).mp4")
+            try await LogoClip.make(logo: logo, size: renderSize, seconds: 2.5, outURL: u)
+            extras.append(u)
+            parts.append(u)
+        }
+
+        // Video principale con eventuale effetto
+        switch options.effect {
+        case .none:
+            parts.append(main)
+        case .reverse, .boomerang:
+            let rev = tmp.appendingPathComponent("rev-\(tag).mp4")
+            try await Reverser.reverse(main, to: rev) { progress($0 * 0.6) }
+            extras.append(rev)
+            if options.effect == .boomerang { parts.append(main) }
+            parts.append(rev)
+        }
+
+        // Outro
+        if let u = options.outroURL {
+            parts.append(u)
+        } else if options.outroLogo, let logo = options.overlay {
+            let u = tmp.appendingPathComponent("outro-\(tag).mp4")
+            try await LogoClip.make(logo: logo, size: renderSize, seconds: 2.5, outURL: u)
+            extras.append(u)
+            parts.append(u)
+        }
+
+        // Montaggio
+        let comp = AVMutableComposition()
+        guard let vt = comp.addMutableTrack(withMediaType: .video,
+                                            preferredTrackID: kCMPersistentTrackID_Invalid) else {
+            throw ProcessError.noVideoTrack
+        }
+        var cursor = CMTime.zero
+        var instructions: [AVVideoCompositionInstructionProtocol] = []
+        for url in parts {
+            let a = AVURLAsset(url: url)
+            guard let t = try await a.loadTracks(withMediaType: .video).first else { continue }
+            let d = try await a.load(.duration)
+            let nat = try await t.load(.naturalSize)
+            let pref = try await t.load(.preferredTransform)
+            try vt.insertTimeRange(CMTimeRange(start: .zero, duration: d), of: t, at: cursor)
+            let li = AVMutableVideoCompositionLayerInstruction(assetTrack: vt)
+            li.setTransform(fit(pref, natural: nat, into: renderSize, fill: false), at: cursor)
+            let ins = AVMutableVideoCompositionInstruction()
+            ins.timeRange = CMTimeRange(start: cursor, duration: d)
+            ins.layerInstructions = [li]
+            instructions.append(ins)
+            cursor = cursor + d
+        }
+        let total = cursor
+
+        let vc = AVMutableVideoComposition()
+        vc.renderSize = renderSize
+        vc.frameDuration = CMTime(value: 1, timescale: CMTimeScale(options.outputFPS))
+        vc.instructions = instructions
+
+        // Musica sull'intero montaggio, a partire dal punto scelto, ripetuta con dissolvenza finale
         var audioMix: AVMutableAudioMix?
         if let musicURL = options.musicURL {
             let music = AVURLAsset(url: musicURL)
-            let musicDuration = try await music.load(.duration)
+            let md = try await music.load(.duration)
             if let aTrack = try await music.loadTracks(withMediaType: .audio).first,
                let audioTrack = comp.addMutableTrack(withMediaType: .audio,
                                                      preferredTrackID: kCMPersistentTrackID_Invalid),
-               musicDuration.seconds > 0.1 {
-                var cursor = CMTime.zero
-                while cursor < outDuration {
-                    let seg = CMTimeMinimum(musicDuration, outDuration - cursor)
-                    try audioTrack.insertTimeRange(CMTimeRange(start: .zero, duration: seg),
-                                                   of: aTrack, at: cursor)
-                    cursor = cursor + seg
+               md.seconds > 0.1 {
+                var start = CMTime(seconds: options.musicStart, preferredTimescale: 600)
+                if start.seconds > md.seconds - 1 { start = .zero }
+                var at = CMTime.zero
+                while at < total {
+                    let seg = CMTimeMinimum(md - start, total - at)
+                    if seg.seconds < 0.05 { break }
+                    try audioTrack.insertTimeRange(CMTimeRange(start: start, duration: seg), of: aTrack, at: at)
+                    at = at + seg
                 }
                 let params = AVMutableAudioMixInputParameters(track: audioTrack)
                 let fade = CMTime(seconds: 1, preferredTimescale: 600)
-                if outDuration > fade {
+                if total > fade {
                     params.setVolumeRamp(fromStartVolume: 1, toEndVolume: 0,
-                                         timeRange: CMTimeRange(start: outDuration - fade, duration: fade))
+                                         timeRange: CMTimeRange(start: total - fade, duration: fade))
                 }
                 let mix = AVMutableAudioMix()
                 mix.inputParameters = [params]
@@ -131,15 +350,39 @@ enum VideoProcessor {
             }
         }
 
-        // 5. Esportazione
-        let outURL = FileManager.default.temporaryDirectory
-            .appendingPathComponent("booth-\(Int(Date().timeIntervalSince1970)).mp4")
-        try? FileManager.default.removeItem(at: outURL)
+        try await export(comp, videoComposition: vc, audioMix: audioMix, to: outURL) {
+            progress(0.6 + $0 * 0.4)
+        }
+    }
 
-        guard let export = AVAssetExportSession(asset: comp, presetName: AVAssetExportPresetHighestQuality) else {
+    // MARK: - Utilità
+
+    /// Trasformazione che porta un video (con la sua rotazione) dentro un'area di rendering
+    private static func fit(_ pref: CGAffineTransform, natural: CGSize, into render: CGSize, fill: Bool) -> CGAffineTransform {
+        let r = CGRect(origin: .zero, size: natural).applying(pref)
+        let w = abs(r.width), h = abs(r.height)
+        var t = pref.concatenating(CGAffineTransform(translationX: -r.minX, y: -r.minY))
+        if fill {
+            t = t.concatenating(CGAffineTransform(scaleX: render.width / w, y: render.height / h))
+        } else {
+            let s = min(render.width / w, render.height / h)
+            t = t.concatenating(CGAffineTransform(scaleX: s, y: s))
+            t = t.concatenating(CGAffineTransform(translationX: (render.width - w * s) / 2,
+                                                  y: (render.height - h * s) / 2))
+        }
+        return t
+    }
+
+    private static func export(_ asset: AVAsset,
+                               videoComposition: AVVideoComposition?,
+                               audioMix: AVAudioMix?,
+                               to url: URL,
+                               progress: @escaping (Float) -> Void) async throws {
+        try? FileManager.default.removeItem(at: url)
+        guard let export = AVAssetExportSession(asset: asset, presetName: AVAssetExportPresetHighestQuality) else {
             throw ProcessError.exportFailed("preset non disponibile")
         }
-        export.outputURL = outURL
+        export.outputURL = url
         export.outputFileType = .mp4
         export.videoComposition = videoComposition
         export.audioMix = audioMix
@@ -160,7 +403,6 @@ enum VideoProcessor {
             throw ProcessError.exportFailed(export.error?.localizedDescription ?? "errore sconosciuto")
         }
         progress(1)
-        return outURL
     }
 }
 
