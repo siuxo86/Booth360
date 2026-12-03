@@ -1,0 +1,127 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Magic Party Booth – I tuoi video</title>
+<meta name="theme-color" content="#000000">
+<style>
+  :root { --gold:#d4af37; --gold2:#f1d77a; --bg:#0b0b0b; --card:#161616; --txt:#f5f1e6; --mut:#a59f8d; }
+  * { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
+  body { margin:0; background:radial-gradient(1200px 600px at 50% -200px,#2a2208 0%,var(--bg) 60%); color:var(--txt);
+         font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif; min-height:100vh;
+         padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom); }
+  header { text-align:center; padding:28px 16px 8px; }
+  header img { width:92px; height:92px; border-radius:50%; border:2px solid var(--gold); box-shadow:0 0 28px rgba(212,175,55,.35); }
+  h1 { font-size:22px; margin:14px 0 2px; letter-spacing:.5px; }
+  .ev { color:var(--gold2); font-size:18px; font-weight:600; }
+  .sub { color:var(--mut); font-size:14px; margin:6px 0 0; }
+  main { max-width:760px; margin:0 auto; padding:16px; }
+  .hero { background:linear-gradient(160deg,#241c06,#141414); border:1px solid #4a3c10; border-radius:20px; padding:14px; margin-bottom:22px; }
+  .hero h2 { margin:2px 0 10px; font-size:16px; color:var(--gold2); }
+  .player { position:relative; width:100%; aspect-ratio:9/16; max-height:70vh; background:#000; border-radius:14px; overflow:hidden; }
+  .player iframe { position:absolute; inset:0; width:100%; height:100%; border:0; }
+  .btn { display:block; width:100%; text-align:center; text-decoration:none; background:linear-gradient(180deg,var(--gold2),var(--gold));
+         color:#1a1400; font-weight:700; font-size:17px; padding:15px; border-radius:14px; margin-top:12px; border:0; }
+  .btn.sec { background:transparent; color:var(--gold2); border:1px solid #6b5a1c; font-weight:600; }
+  .how { background:#101010; border:1px dashed #4a3c10; border-radius:12px; padding:10px 12px; margin-top:12px; color:var(--mut); font-size:14px; line-height:1.45; }
+  .how b { color:var(--txt); }
+  .grid { display:grid; grid-template-columns:repeat(2,1fr); gap:10px; }
+  @media (min-width:640px){ .grid { grid-template-columns:repeat(3,1fr); } }
+  .tile { position:relative; background:var(--card); border-radius:14px; overflow:hidden; aspect-ratio:9/16; cursor:pointer; border:1px solid #262626; }
+  .tile img { width:100%; height:100%; object-fit:cover; display:block; }
+  .tile .play { position:absolute; inset:0; display:flex; align-items:center; justify-content:center; font-size:34px; color:#fff; text-shadow:0 2px 10px #000; }
+  .tile .t { position:absolute; left:0; right:0; bottom:0; padding:6px 8px; font-size:12px; background:linear-gradient(transparent,rgba(0,0,0,.8)); color:#ddd; }
+  .msg { text-align:center; color:var(--mut); padding:40px 10px; }
+  .modal { position:fixed; inset:0; background:rgba(0,0,0,.92); display:none; z-index:10; overflow:auto; padding:16px; }
+  .modal.on { display:block; }
+  .modal .box { max-width:520px; margin:0 auto; }
+  .close { position:sticky; top:0; text-align:right; }
+  .close button { background:#222; color:#fff; border:0; border-radius:20px; padding:8px 16px; font-size:15px; }
+  footer { text-align:center; color:#6f6a5a; font-size:12px; padding:24px 10px 36px; }
+</style>
+</head>
+<body>
+<header>
+  <img src="https://raw.githubusercontent.com/siuxo86/Booth360/main/Sources/Assets.xcassets/AppIcon.appiconset/AppIcon-1024.png" alt="Magic Party Booth">
+  <h1>Magic Party Booth</h1>
+  <div class="ev" id="ev"></div>
+  <p class="sub" id="sub">I video della serata</p>
+</header>
+<main>
+  <section id="hero" class="hero" hidden></section>
+  <div id="list"></div>
+</main>
+<footer>Magic Party Booth · Palermo</footer>
+
+<div class="modal" id="modal"><div class="box">
+  <div class="close"><button onclick="closeModal()">Chiudi ✕</button></div>
+  <div id="mbody"></div>
+</div></div>
+
+<script>
+// Chiave API di Google (solo lettura dell'elenco dei video). Va incollata qui.
+const API_KEY = "INSERISCI_QUI_LA_CHIAVE_API";
+
+const q = new URLSearchParams(location.search);
+const FOLDER = q.get("f");
+const MINE = q.get("v");
+const EVENT = q.get("n");
+const $ = id => document.getElementById(id);
+if (EVENT) $("ev").textContent = EVENT;
+
+const dl = id => "https://drive.usercontent.google.com/download?id=" + id + "&export=download&confirm=t";
+const prev = id => "https://drive.google.com/file/d/" + id + "/preview";
+const thumb = id => "https://drive.google.com/thumbnail?id=" + id + "&sz=w400";
+
+function howTo() {
+  return '<div class="how"><b>Come salvarlo sul telefono</b><br>' +
+    '1. Tocca <b>Salva sul telefono</b> e conferma «Scarica».<br>' +
+    '2. Apri il file dal simbolo ↓ in alto nel browser, poi tocca <b>Condividi</b> e scegli <b>Salva video</b>.<br>' +
+    'Su Android il video va già nella Galleria.</div>';
+}
+function card(id, title) {
+  return '<div class="player"><iframe src="' + prev(id) + '" allow="autoplay; fullscreen" allowfullscreen></iframe></div>' +
+    '<a class="btn" href="' + dl(id) + '">⬇ Salva sul telefono</a>' + howTo();
+}
+function openVideo(id) {
+  $("mbody").innerHTML = card(id);
+  $("modal").classList.add("on");
+}
+function closeModal() { $("modal").classList.remove("on"); $("mbody").innerHTML = ""; }
+
+let shown = "";
+async function load() {
+  if (!FOLDER) { $("list").innerHTML = '<div class="msg">Link non valido. Scansiona di nuovo il QR code.</div>'; return; }
+  try {
+    const url = "https://www.googleapis.com/drive/v3/files?q=" +
+      encodeURIComponent("'" + FOLDER + "' in parents and trashed=false and mimeType contains 'video/'") +
+      "&orderBy=createdTime desc&pageSize=200&fields=files(id,name,createdTime)&key=" + API_KEY;
+    const r = await fetch(url);
+    const j = await r.json();
+    if (!r.ok) throw new Error((j.error && j.error.message) || "errore");
+    const files = j.files || [];
+    const sig = files.map(f => f.id).join();
+    if (sig === shown) return;
+    shown = sig;
+    if (MINE && files.some(f => f.id === MINE)) {
+      $("hero").hidden = false;
+      $("hero").innerHTML = '<h2>🎬 Il tuo video</h2>' + card(MINE);
+    }
+    $("sub").textContent = files.length + (files.length === 1 ? " video della serata" : " video della serata");
+    if (!files.length) { $("list").innerHTML = '<div class="msg">Nessun video ancora. Torna tra poco!</div>'; return; }
+    $("list").innerHTML = '<h2 style="font-size:16px;color:var(--gold2);margin:0 0 10px">Tutti i video</h2><div class="grid">' +
+      files.map(f => {
+        const t = new Date(f.createdTime).toLocaleTimeString("it-IT", {hour:"2-digit", minute:"2-digit"});
+        return '<div class="tile" onclick="openVideo(\'' + f.id + '\')"><img loading="lazy" src="' + thumb(f.id) + '" alt="">' +
+               '<div class="play">▶</div><div class="t">' + t + '</div></div>';
+      }).join("") + '</div>';
+  } catch (e) {
+    $("list").innerHTML = '<div class="msg">Non riesco a caricare i video (' + e.message + ').<br>Riprova tra un attimo.</div>';
+  }
+}
+load();
+setInterval(() => { if (!$("modal").classList.contains("on")) load(); }, 30000);
+</script>
+</body>
+</html>
