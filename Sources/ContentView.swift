@@ -27,12 +27,22 @@ struct ContentView: View {
     @State private var chain: Task<Void, Never>?
     @State private var lightOn = false
     @State private var savedBrightness: CGFloat?
+    @StateObject private var volume = VolumeWatcher()
+    @State private var cloudLinks: [URL: String] = [:]
+    @State private var uploadState: [URL: String] = [:]
+    @State private var pendingRaw: [URL] = []
+    @State private var freeGB: Double?
 
     var body: some View {
         ZStack {
             Color.black.ignoresSafeArea()
             if case .result(let url) = phase {
-                ResultView(url: url, qrURL: server.urlString, saved: savedToPhotos) {
+                ResultView(url: url,
+                           qrURL: cloudLinks[url] ?? server.urlString,
+                           online: cloudLinks[url] != nil,
+                           status: uploadState[url],
+                           saved: savedToPhotos,
+                           onRetry: { uploadToCloud(url) }) {
                     phase = .idle
                 }
             } else {
@@ -44,9 +54,24 @@ struct ContentView: View {
                         .allowsHitTesting(false)
                 }
                 overlayUI
+                VolumeHost(view: volume.volumeView)
+                    .frame(width: 1, height: 1)
+                    .allowsHitTesting(false)
+                if settings.volumeStart, case .idle = phase {
+                    Button("") { startBooth() }
+                        .keyboardShortcut(.space, modifiers: [])
+                        .frame(width: 0, height: 0)
+                        .opacity(0)
+                }
             }
         }
         .onAppear {
+            pendingRaw = RawStore.pending()
+            freeGB = FreeSpace.gb()
+            volume.onPress = {
+                if case .idle = phase, !showSettings, settings.volumeStart { startBooth() }
+            }
+            if settings.volumeStart { volume.start() }
             camera.requestAndConfigure(targetFPS: settings.targetFPS, front: settings.useFrontCamera)
             server.start()
             UIApplication.shared.isIdleTimerDisabled = true   // schermo sempre acceso durante l'evento
@@ -57,6 +82,9 @@ struct ContentView: View {
             camera.requestAndConfigure(targetFPS: settings.targetFPS, front: front)
         }
         .onChange(of: zoom) { camera.setZoom($0) }
+        .onChange(of: settings.volumeStart) { on in
+            if on { volume.start() } else { volume.stop() }
+        }
         .sheet(isPresented: $showSettings) { SettingsView(settings: settings) }
         .alert("Errore", isPresented: Binding(get: { errorMessage != nil },
                                               set: { if !$0 { errorMessage = nil } })) {
@@ -78,6 +106,12 @@ struct ContentView: View {
                         .font(.caption.bold())
                         .padding(8)
                         .background(.ultraThinMaterial, in: Capsule())
+                    if let gb = freeGB, gb < 5 {
+                        Text(String(format: "%.1f GB liberi", gb))
+                            .font(.caption.bold())
+                            .padding(8)
+                            .background(Color.red.opacity(0.8), in: Capsule())
+                    }
                     Spacer()
                     Menu {
                         ForEach(settings.themes) { t in
@@ -103,6 +137,16 @@ struct ContentView: View {
                     Text(err).padding().background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 12))
                 }
                 Spacer()
+                if !pendingRaw.isEmpty {
+                    Button {
+                        recoverPending()
+                    } label: {
+                        Label("Recupera \(pendingRaw.count) riprese non elaborate", systemImage: "arrow.clockwise.circle.fill")
+                            .font(.subheadline.bold())
+                            .padding(10)
+                            .background(Color.orange.opacity(0.85), in: Capsule())
+                    }
+                }
                 if queued > 0 {
                     Text("Elaborazione in corso… (\(queued))")
                         .font(.caption.bold())
@@ -210,6 +254,32 @@ struct ContentView: View {
         }
     }
 
+    private func finishRaw(_ raw: URL) async {
+        if settings.keepOriginals { _ = await PhotoSaver.save(raw) }
+        try? FileManager.default.removeItem(at: raw)
+    }
+
+    private func recoverPending() {
+        let files = pendingRaw
+        pendingRaw = []
+        for f in files { enqueue(raw: f, options: makeOptions(settings.current)) }
+    }
+
+    private func uploadToCloud(_ output: URL) {
+        guard let cfg = settings.s3Config else { return }
+        uploadState[output] = "Upload online in corso…"
+        Task { @MainActor in
+            do {
+                let key = "booth/\(Int(Date().timeIntervalSince1970))-\(UUID().uuidString.prefix(8).lowercased()).mp4"
+                let link = try await S3Uploader.upload(file: output, key: key, cfg: cfg)
+                cloudLinks[output] = link
+                uploadState[output] = "Link online pronto"
+            } catch {
+                uploadState[output] = "Upload non riuscito (\(error.localizedDescription)). Il QR usa la rete locale."
+            }
+        }
+    }
+
     private func enqueue(raw: URL, options: ProcessOptions) {
         queued += 1
         let previous = chain
@@ -221,15 +291,24 @@ struct ContentView: View {
                 server.serve(output)
                 lastSaved = saved
                 lastResult = output
+                await finishRaw(raw)
+                uploadToCloud(output)
             } catch {
                 errorMessage = error.localizedDescription
             }
-            try? FileManager.default.removeItem(at: raw)
+            freeGB = FreeSpace.gb()
             queued -= 1
         }
     }
 
     private func startBooth() {
+        if let gb = FreeSpace.gb() {
+            freeGB = gb
+            if gb < 1.5 {
+                errorMessage = String(format: "Spazio insufficiente: solo %.1f GB liberi. Libera spazio sull'iPhone prima di registrare.", gb)
+                return
+            }
+        }
         Task { @MainActor in
             do {
                 setLight(true)
@@ -270,11 +349,13 @@ struct ContentView: View {
                     let output = try await VideoProcessor.process(input: raw, options: options) { p in
                         Task { @MainActor in progress = p }
                     }
-                    try? FileManager.default.removeItem(at: raw)
+                    await finishRaw(raw)
 
                     savedToPhotos = await PhotoSaver.save(output)
                     server.serve(output)
                     phase = .result(output)
+                    uploadToCloud(output)
+                    freeGB = FreeSpace.gb()
                 }
             } catch {
                 setLight(false)
@@ -301,7 +382,10 @@ struct ContentView: View {
 struct ResultView: View {
     let url: URL
     let qrURL: String?
+    let online: Bool
+    let status: String?
     let saved: Bool
+    let onRetry: () -> Void
     let onNew: () -> Void
 
     @State private var showShare = false
@@ -322,7 +406,7 @@ struct ResultView: View {
                         .cornerRadius(8)
                     VStack(alignment: .leading, spacing: 6) {
                         Text("Inquadra per scaricare").font(.headline)
-                        Text("Il telefono dell'ospite deve essere sullo stesso Wi‑Fi (o sull'hotspot) di questo iPhone.")
+                        Text(online ? "Il link è online: funziona anche con la rete dati." : "Il telefono dell'ospite deve essere sullo stesso Wi‑Fi (o sull'hotspot) di questo iPhone.")
                             .font(.caption)
                             .foregroundColor(.secondary)
                     }
@@ -336,6 +420,12 @@ struct ResultView: View {
 
             Text(saved ? "Salvato in Foto ✓" : "Non salvato in Foto (permesso negato?)")
                 .font(.caption)
+            if let status {
+                Text(status).font(.caption).multilineTextAlignment(.center).padding(.horizontal)
+                if status.hasPrefix("Upload non riuscito") {
+                    Button("Riprova upload", action: onRetry).buttonStyle(.bordered)
+                }
+            }
 
             HStack(spacing: 12) {
                 Button("Condividi / AirDrop") { showShare = true }

@@ -172,8 +172,7 @@ final class CameraService: NSObject, ObservableObject, AVCaptureFileOutputRecord
             if conn.isVideoStabilizationSupported {
                 conn.preferredVideoStabilizationMode = .off   // telefono fisso sul braccio: niente crop
             }
-            let url = FileManager.default.temporaryDirectory
-                .appendingPathComponent("rec-\(UUID().uuidString).mov")
+            let url = RawStore.dir.appendingPathComponent("rec-\(UUID().uuidString).mov")
             self.completion = completion
             self.movieOutput.startRecording(to: url, recordingDelegate: self)
             DispatchQueue.main.async { self.isRecording = true }

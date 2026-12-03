@@ -101,6 +101,15 @@ final class BoothSettings: ObservableObject {
     @Published var backgroundProcessing: Bool { didSet { ud.set(backgroundProcessing, forKey: "backgroundProcessing") } }
     @Published var useLight: Bool { didSet { ud.set(useLight, forKey: "useLight") } }
     @Published var musicStart: Int { didSet { ud.set(musicStart, forKey: "musicStart") } }
+    @Published var cloudEnabled: Bool { didSet { ud.set(cloudEnabled, forKey: "cloudEnabled") } }
+    @Published var s3Endpoint: String { didSet { ud.set(s3Endpoint, forKey: "s3Endpoint") } }
+    @Published var s3Region: String { didSet { ud.set(s3Region, forKey: "s3Region") } }
+    @Published var s3Bucket: String { didSet { ud.set(s3Bucket, forKey: "s3Bucket") } }
+    @Published var s3Access: String { didSet { ud.set(s3Access, forKey: "s3Access") } }
+    @Published var s3Secret: String { didSet { ud.set(s3Secret, forKey: "s3Secret") } }
+    @Published var s3PublicBase: String { didSet { ud.set(s3PublicBase, forKey: "s3PublicBase") } }
+    @Published var volumeStart: Bool { didSet { ud.set(volumeStart, forKey: "volumeStart") } }
+    @Published var keepOriginals: Bool { didSet { ud.set(keepOriginals, forKey: "keepOriginals") } }
     @Published var themes: [Theme] { didSet { saveThemes() } }
     @Published var selectedID: UUID? { didSet { ud.set(selectedID?.uuidString, forKey: "selectedTheme") } }
 
@@ -125,6 +134,15 @@ final class BoothSettings: ObservableObject {
         backgroundProcessing = ud.object(forKey: "backgroundProcessing") as? Bool ?? false
         useLight = ud.object(forKey: "useLight") as? Bool ?? false
         musicStart = ud.object(forKey: "musicStart") as? Int ?? 0
+        cloudEnabled = ud.object(forKey: "cloudEnabled") as? Bool ?? false
+        s3Endpoint = ud.string(forKey: "s3Endpoint") ?? ""
+        s3Region = ud.string(forKey: "s3Region") ?? ""
+        s3Bucket = ud.string(forKey: "s3Bucket") ?? ""
+        s3Access = ud.string(forKey: "s3Access") ?? ""
+        s3Secret = ud.string(forKey: "s3Secret") ?? ""
+        s3PublicBase = ud.string(forKey: "s3PublicBase") ?? ""
+        volumeStart = ud.object(forKey: "volumeStart") as? Bool ?? false
+        keepOriginals = ud.object(forKey: "keepOriginals") as? Bool ?? false
 
         var loaded: [Theme] = []
         if let data = ud.data(forKey: "themes"),
@@ -197,6 +215,88 @@ final class BoothSettings: ObservableObject {
     func removeOverlay() {
         try? FileManager.default.removeItem(at: folder(for: current).appendingPathComponent("overlay.png"))
         updateCurrent { $0.hasOverlay = false }
+    }
+
+    // MARK: - Cloud
+
+    var s3Config: S3Config? {
+        guard cloudEnabled, !s3Endpoint.isEmpty, !s3Bucket.isEmpty, !s3Access.isEmpty,
+              !s3Secret.isEmpty, !s3PublicBase.isEmpty else { return nil }
+        return S3Config(endpoint: s3Endpoint, region: s3Region.isEmpty ? "auto" : s3Region,
+                        bucket: s3Bucket, accessKey: s3Access, secretKey: s3Secret,
+                        publicBase: s3PublicBase)
+    }
+
+    // MARK: - Backup e ripristino dei temi
+
+    func exportBackup() throws -> URL {
+        let out = FileManager.default.temporaryDirectory.appendingPathComponent("Booth360-backup.b360")
+        try? FileManager.default.removeItem(at: out)
+        FileManager.default.createFile(atPath: out.path, contents: nil)
+
+        var entries: [(path: String, url: URL, size: UInt64)] = []
+        for t in themes {
+            let dir = folder(for: t)
+            let names = (try? FileManager.default.contentsOfDirectory(atPath: dir.path)) ?? []
+            for n in names {
+                let u = dir.appendingPathComponent(n)
+                let size = (try? FileManager.default.attributesOfItem(atPath: u.path)[.size] as? UInt64) ?? 0
+                entries.append(("\(t.id.uuidString)/\(n)", u, size))
+            }
+        }
+        let manifest = BackupManifest(themes: themes, selectedID: selectedID,
+                                      files: entries.map { BackupFile(path: $0.path, size: $0.size) })
+        let json = try JSONEncoder().encode(manifest)
+
+        let handle = try FileHandle(forWritingTo: out)
+        defer { try? handle.close() }
+        try handle.write(contentsOf: Data("B360BK01".utf8))
+        var len = UInt64(json.count).littleEndian
+        try handle.write(contentsOf: Data(bytes: &len, count: 8))
+        try handle.write(contentsOf: json)
+        for e in entries {
+            let r = try FileHandle(forReadingFrom: e.url)
+            defer { try? r.close() }
+            while let chunk = try r.read(upToCount: 1 << 20), !chunk.isEmpty {
+                try handle.write(contentsOf: chunk)
+            }
+        }
+        return out
+    }
+
+    func restoreBackup(from url: URL) throws {
+        let access = url.startAccessingSecurityScopedResource()
+        defer { if access { url.stopAccessingSecurityScopedResource() } }
+        let handle = try FileHandle(forReadingFrom: url)
+        defer { try? handle.close() }
+        guard let magic = try handle.read(upToCount: 8), String(data: magic, encoding: .utf8) == "B360BK01",
+              let lenData = try handle.read(upToCount: 8), lenData.count == 8 else {
+            throw ProcessError.exportFailed("file di backup non valido")
+        }
+        let len = lenData.withUnsafeBytes { $0.loadUnaligned(as: UInt64.self) }.littleEndian
+        guard let json = try handle.read(upToCount: Int(len)),
+              let manifest = try? JSONDecoder().decode(BackupManifest.self, from: json),
+              !manifest.themes.isEmpty else {
+            throw ProcessError.exportFailed("file di backup non valido")
+        }
+        let root = Self.docs.appendingPathComponent("themes", isDirectory: true)
+        try? FileManager.default.removeItem(at: root)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        for f in manifest.files {
+            let dest = root.appendingPathComponent(f.path)
+            try FileManager.default.createDirectory(at: dest.deletingLastPathComponent(), withIntermediateDirectories: true)
+            FileManager.default.createFile(atPath: dest.path, contents: nil)
+            let w = try FileHandle(forWritingTo: dest)
+            var left = f.size
+            while left > 0 {
+                guard let chunk = try handle.read(upToCount: Int(min(left, 1 << 20))), !chunk.isEmpty else { break }
+                try w.write(contentsOf: chunk)
+                left -= UInt64(chunk.count)
+            }
+            try? w.close()
+        }
+        themes = manifest.themes
+        selectedID = manifest.selectedID ?? manifest.themes[0].id
     }
 
     // MARK: - Intro / outro / overlay animato

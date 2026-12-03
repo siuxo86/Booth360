@@ -4,13 +4,14 @@ import UniformTypeIdentifiers
 import AVFoundation
 
 enum ImportKind {
-    case music, anim, intro, outro
+    case music, anim, intro, outro, backup
 
     var types: [UTType] {
         switch self {
         case .music: return [.audio]
         case .anim: return [.gif, .png, .movie]
         case .intro, .outro: return [.movie]
+        case .backup: return [.data]
         }
     }
 }
@@ -54,6 +55,8 @@ struct SettingsView: View {
     @State private var showImporter = false
     @State private var importKind: ImportKind = .music
     @StateObject private var preview = MusicPreview()
+    @State private var backupURL: URL?
+    @State private var infoMessage: String?
     @State private var confirmDelete = false
 
     private var themeBinding: Binding<UUID> {
@@ -184,6 +187,43 @@ struct SettingsView: View {
                 }
 
                 Section {
+                    Toggle("Carica i video su cloud", isOn: $settings.cloudEnabled)
+                    TextField("Indirizzo (endpoint S3)", text: $settings.s3Endpoint)
+                    TextField("Regione (es. eu-central-003)", text: $settings.s3Region)
+                    TextField("Nome del bucket", text: $settings.s3Bucket)
+                    TextField("Access key", text: $settings.s3Access)
+                    SecureField("Secret key", text: $settings.s3Secret)
+                    TextField("Indirizzo pubblico dei file", text: $settings.s3PublicBase)
+                } header: {
+                    Text("Link online (cloud)")
+                } footer: {
+                    Text("Funziona con Backblaze B2, Cloudflare R2 o qualsiasi storage S3. Dopo l'elaborazione il video viene caricato e il QR porta al link online, che funziona anche senza lo stesso Wi‑Fi. Se l'upload fallisce, il QR torna alla rete locale.")
+                }
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
+
+                Section {
+                    Toggle("Conserva i video originali in Foto", isOn: $settings.keepOriginals)
+                    Toggle("Avvio con tasti volume / telecomando", isOn: $settings.volumeStart)
+                    Button("Esporta backup dei temi") {
+                        do { backupURL = try settings.exportBackup() }
+                        catch { infoMessage = error.localizedDescription }
+                    }
+                    Button("Ripristina backup dei temi") {
+                        importKind = .backup
+                        showImporter = true
+                    }
+                    if let gb = FreeSpace.gb() {
+                        Text(String(format: "Spazio libero sull'iPhone: %.1f GB", gb))
+                            .foregroundColor(gb < 5 ? .red : .secondary)
+                    }
+                } header: {
+                    Text("Sicurezza e backup")
+                } footer: {
+                    Text("Le riprese originali vengono salvate subito e, se l'app si chiude durante l'elaborazione, alla riapertura compare «Recupera». Il telecomando Bluetooth da selfie funziona come tasto volume. Il backup contiene temi, loghi, musica, intro/outro e overlay (non i dati del cloud).")
+                }
+
+                Section {
                     ForEach(settings.current.musicFiles, id: \.self) { Text($0) }
                         .onDelete { offsets in
                             let names = offsets.map { settings.current.musicFiles[$0] }
@@ -227,9 +267,28 @@ struct SettingsView: View {
                 case .anim: if let u = urls.first { settings.setFile(.anim, from: u) }
                 case .intro: if let u = urls.first { settings.setFile(.intro, from: u) }
                 case .outro: if let u = urls.first { settings.setFile(.outro, from: u) }
+                case .backup:
+                    if let u = urls.first {
+                        do {
+                            try settings.restoreBackup(from: u)
+                            infoMessage = "Backup ripristinato."
+                        } catch {
+                            infoMessage = error.localizedDescription
+                        }
+                    }
                 }
             }
             .onDisappear { preview.stop() }
+            .sheet(isPresented: Binding(get: { backupURL != nil },
+                                        set: { if !$0 { backupURL = nil } })) {
+                if let backupURL { ShareSheet(items: [backupURL]) }
+            }
+            .alert("Booth360", isPresented: Binding(get: { infoMessage != nil },
+                                                    set: { if !$0 { infoMessage = nil } })) {
+                Button("OK") {}
+            } message: {
+                Text(infoMessage ?? "")
+            }
             .confirmationDialog("Eliminare questo tema?", isPresented: $confirmDelete) {
                 Button("Elimina", role: .destructive) { settings.deleteCurrentTheme() }
             }
