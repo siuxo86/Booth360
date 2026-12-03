@@ -189,6 +189,8 @@ struct SettingsView: View {
 
                 Section {
                     Toggle("Carica i video su cloud", isOn: $settings.cloudEnabled)
+                    TextField("Nome dell'evento (es. Matrimonio Rossi)", text: $settings.eventName)
+                    Toggle("Galleria web con QR unico", isOn: $settings.useGallery)
                     Picker("Servizio", selection: $settings.cloudProvider) {
                         ForEach(CloudProvider.allCases) { Text($0.rawValue).tag($0) }
                     }

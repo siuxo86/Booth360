@@ -124,7 +124,9 @@ enum GoogleDrive {
         Keychain.remove("gd.access")
         Keychain.remove("gd.refresh")
         UserDefaults.standard.removeObject(forKey: "gd.expiry")
-        UserDefaults.standard.removeObject(forKey: "gd.folder")
+        for k in UserDefaults.standard.dictionaryRepresentation().keys where k.hasPrefix("gd.folder") {
+            UserDefaults.standard.removeObject(forKey: k)
+        }
     }
 
     private static func accessToken(clientID: String, secret: String) async throws -> String {
@@ -159,14 +161,20 @@ enum GoogleDrive {
         return (json(data), http)
     }
 
-    private static func createFolder(token: String) async throws -> String {
+    private static func folderKey(_ event: String) -> String { "gd.folder.\(event)" }
+
+    private static func createFolder(token: String, event: String) async throws -> String {
+        let name = event.isEmpty ? "Magic Party Booth" : "Magic Party Booth - \(event)"
         let (j, http) = try await jsonRequest("POST", "https://www.googleapis.com/drive/v3/files", token: token,
-                                              body: ["name": "Magic Party Booth",
+                                              body: ["name": name,
                                                      "mimeType": "application/vnd.google-apps.folder"])
         guard (200..<300).contains(http.statusCode), let id = j["id"] as? String else {
             throw ProcessError.exportFailed(message(j))
         }
-        UserDefaults.standard.set(id, forKey: "gd.folder")
+        // cartella visibile a chiunque abbia il link (serve alla galleria web)
+        _ = try await jsonRequest("POST", "https://www.googleapis.com/drive/v3/files/\(id)/permissions",
+                                  token: token, body: ["role": "reader", "type": "anyone"])
+        UserDefaults.standard.set(id, forKey: folderKey(event))
         return id
     }
 
@@ -200,17 +208,23 @@ enum GoogleDrive {
         return id
     }
 
-    static func upload(file: URL, clientID: String, secret: String) async throws -> String {
+    struct Uploaded {
+        let fileID: String
+        let folderID: String
+        var viewLink: String { "https://drive.google.com/file/d/\(fileID)/view" }
+    }
+
+    static func upload(file: URL, clientID: String, secret: String, event: String = "") async throws -> Uploaded {
         let token = try await accessToken(clientID: clientID, secret: secret)
         let f = DateFormatter()
         f.dateFormat = "yyyyMMdd-HHmmss"
         let name = "Booth-\(f.string(from: Date())).mp4"
 
-        var folder = UserDefaults.standard.string(forKey: "gd.folder")
-        if folder == nil { folder = try await createFolder(token: token) }
+        var folder = UserDefaults.standard.string(forKey: folderKey(event))
+        if folder == nil { folder = try await createFolder(token: token, event: event) }
         var fileID = try await uploadFile(file, name: name, token: token, folder: folder!)
         if fileID == nil {
-            folder = try await createFolder(token: token)
+            folder = try await createFolder(token: token, event: event)
             fileID = try await uploadFile(file, name: name, token: token, folder: folder!)
         }
         guard let id = fileID else { throw ProcessError.exportFailed("caricamento non riuscito") }
@@ -219,6 +233,6 @@ enum GoogleDrive {
                                               "https://www.googleapis.com/drive/v3/files/\(id)/permissions",
                                               token: token, body: ["role": "reader", "type": "anyone"])
         guard (200..<300).contains(http.statusCode) else { throw ProcessError.exportFailed(message(j)) }
-        return "https://drive.google.com/file/d/\(id)/view"
+        return Uploaded(fileID: id, folderID: folder!)
     }
 }

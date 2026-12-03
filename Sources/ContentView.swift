@@ -271,6 +271,8 @@ struct ContentView: View {
         let s3 = settings.s3Config
         let clientID = settings.driveClientID.trimmingCharacters(in: .whitespaces)
         let secret = settings.driveSecret.trimmingCharacters(in: .whitespaces)
+        let event = settings.eventName.trimmingCharacters(in: .whitespaces)
+        let useGallery = settings.useGallery
         if provider == .s3 && s3 == nil { return }
         if provider == .drive && (clientID.isEmpty || !GoogleDrive.isLinked) {
             uploadState[output] = "Upload non riuscito (Google Drive non collegato). Il QR usa la rete locale."
@@ -282,7 +284,17 @@ struct ContentView: View {
                 let link: String
                 switch provider {
                 case .drive:
-                    link = try await GoogleDrive.upload(file: output, clientID: clientID, secret: secret)
+                    let up = try await GoogleDrive.upload(file: output, clientID: clientID, secret: secret,
+                                                          event: event)
+                    if useGallery {
+                        var c = URLComponents(string: "https://siuxo86.github.io/Booth360/")!
+                        c.queryItems = [URLQueryItem(name: "f", value: up.folderID),
+                                        URLQueryItem(name: "v", value: up.fileID),
+                                        URLQueryItem(name: "n", value: event.isEmpty ? nil : event)]
+                        link = c.url!.absoluteString
+                    } else {
+                        link = up.viewLink
+                    }
                 case .s3:
                     let key = "booth/\(Int(Date().timeIntervalSince1970))-\(UUID().uuidString.prefix(8).lowercased()).mp4"
                     link = try await S3Uploader.upload(file: output, key: key, cfg: s3!)

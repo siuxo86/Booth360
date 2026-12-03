@@ -110,6 +110,8 @@ final class BoothSettings: ObservableObject {
     @Published var musicStart: Int { didSet { ud.set(musicStart, forKey: "musicStart") } }
     @Published var cloudEnabled: Bool { didSet { ud.set(cloudEnabled, forKey: "cloudEnabled") } }
     @Published var cloudProvider: CloudProvider { didSet { ud.set(cloudProvider.rawValue, forKey: "cloudProvider") } }
+    @Published var eventName: String { didSet { ud.set(eventName, forKey: "eventName") } }
+    @Published var useGallery: Bool { didSet { ud.set(useGallery, forKey: "useGallery") } }
     @Published var driveClientID: String { didSet { ud.set(driveClientID, forKey: "driveClientID") } }
     @Published var driveSecret: String { didSet { ud.set(driveSecret, forKey: "driveSecret") } }
     @Published var s3Endpoint: String { didSet { ud.set(s3Endpoint, forKey: "s3Endpoint") } }
@@ -146,6 +148,8 @@ final class BoothSettings: ObservableObject {
         musicStart = ud.object(forKey: "musicStart") as? Int ?? 0
         cloudEnabled = ud.object(forKey: "cloudEnabled") as? Bool ?? false
         cloudProvider = CloudProvider(rawValue: ud.string(forKey: "cloudProvider") ?? "") ?? .drive
+        eventName = ud.string(forKey: "eventName") ?? ""
+        useGallery = ud.object(forKey: "useGallery") as? Bool ?? true
         driveClientID = ud.string(forKey: "driveClientID") ?? ""
         driveSecret = ud.string(forKey: "driveSecret") ?? ""
         s3Endpoint = ud.string(forKey: "s3Endpoint") ?? ""
