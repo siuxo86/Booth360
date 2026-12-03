@@ -150,7 +150,13 @@ final class CameraService: NSObject, ObservableObject, AVCaptureFileOutputRecord
                                             userInfo: [NSLocalizedDescriptionKey: "La fotocamera non è pronta"])))
                 return
             }
-            conn.setPortrait()
+            if #available(iOS 17.0, *), let dev = self.device {
+                let rc = AVCaptureDevice.RotationCoordinator(device: dev, previewLayer: nil)
+                let angle = rc.videoRotationAngleForHorizonLevelCapture
+                if conn.isVideoRotationAngleSupported(angle) { conn.videoRotationAngle = angle } else { conn.setPortrait() }
+            } else {
+                conn.setPortrait()
+            }
             if conn.isVideoStabilizationSupported {
                 conn.preferredVideoStabilizationMode = .off   // telefono fisso sul braccio: niente crop
             }
@@ -198,7 +204,7 @@ struct CameraPreview: UIViewRepresentable {
     }
 
     func updateUIView(_ uiView: PreviewView, context: Context) {
-        uiView.previewLayer.connection?.setPortrait()
+        uiView.applyRotation()
     }
 }
 
@@ -212,16 +218,47 @@ final class PreviewView: UIView {
         // Ogni volta che la camera cambia (frontale/posteriore) la connessione viene ricreata: riapplica il verticale
         for name in [Notification.Name.boothCameraReconfigured, .AVCaptureSessionDidStartRunning] {
             let o = NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
-                self?.previewLayer.connection?.setPortrait()
+                self?.applyRotation()
             }
             observers.append(o)
         }
+        // Ricontrolla l'orientamento ogni mezzo secondo (la connessione cambia con la camera frontale/posteriore)
+        timer = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { [weak self] _ in
+            self?.applyRotation()
+        }
     }
 
-    deinit { observers.forEach { NotificationCenter.default.removeObserver($0) } }
+    private var timer: Timer?
+    private var coordinator: AnyObject?
+    private weak var coordinatorDevice: AVCaptureDevice?
+
+    func applyRotation() {
+        guard let conn = previewLayer.connection else { return }
+        if #available(iOS 17.0, *) {
+            guard let dev = (previewLayer.session?.inputs.first as? AVCaptureDeviceInput)?.device else {
+                conn.setPortrait()
+                return
+            }
+            if coordinatorDevice !== dev {
+                coordinator = AVCaptureDevice.RotationCoordinator(device: dev, previewLayer: previewLayer)
+                coordinatorDevice = dev
+            }
+            if let rc = coordinator as? AVCaptureDevice.RotationCoordinator {
+                let angle = rc.videoRotationAngleForHorizonLevelPreview
+                if conn.isVideoRotationAngleSupported(angle) { conn.videoRotationAngle = angle }
+            }
+        } else {
+            conn.setPortrait()
+        }
+    }
+
+    deinit {
+        timer?.invalidate()
+        observers.forEach { NotificationCenter.default.removeObserver($0) }
+    }
 
     override func layoutSubviews() {
         super.layoutSubviews()
-        previewLayer.connection?.setPortrait()
+        applyRotation()
     }
 }
