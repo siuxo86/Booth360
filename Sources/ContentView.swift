@@ -266,12 +266,27 @@ struct ContentView: View {
     }
 
     private func uploadToCloud(_ output: URL) {
-        guard let cfg = settings.s3Config else { return }
+        guard settings.cloudEnabled else { return }
+        let provider = settings.cloudProvider
+        let s3 = settings.s3Config
+        let clientID = settings.driveClientID.trimmingCharacters(in: .whitespaces)
+        let secret = settings.driveSecret.trimmingCharacters(in: .whitespaces)
+        if provider == .s3 && s3 == nil { return }
+        if provider == .drive && (clientID.isEmpty || !GoogleDrive.isLinked) {
+            uploadState[output] = "Upload non riuscito (Google Drive non collegato). Il QR usa la rete locale."
+            return
+        }
         uploadState[output] = "Upload online in corso…"
         Task { @MainActor in
             do {
-                let key = "booth/\(Int(Date().timeIntervalSince1970))-\(UUID().uuidString.prefix(8).lowercased()).mp4"
-                let link = try await S3Uploader.upload(file: output, key: key, cfg: cfg)
+                let link: String
+                switch provider {
+                case .drive:
+                    link = try await GoogleDrive.upload(file: output, clientID: clientID, secret: secret)
+                case .s3:
+                    let key = "booth/\(Int(Date().timeIntervalSince1970))-\(UUID().uuidString.prefix(8).lowercased()).mp4"
+                    link = try await S3Uploader.upload(file: output, key: key, cfg: s3!)
+                }
                 cloudLinks[output] = link
                 uploadState[output] = "Link online pronto"
             } catch {

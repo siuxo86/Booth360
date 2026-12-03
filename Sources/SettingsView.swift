@@ -57,6 +57,7 @@ struct SettingsView: View {
     @StateObject private var preview = MusicPreview()
     @State private var backupURL: URL?
     @State private var infoMessage: String?
+    @StateObject private var linker = DriveLinker()
     @State private var confirmDelete = false
 
     private var themeBinding: Binding<UUID> {
@@ -188,16 +189,42 @@ struct SettingsView: View {
 
                 Section {
                     Toggle("Carica i video su cloud", isOn: $settings.cloudEnabled)
-                    TextField("Indirizzo (endpoint S3)", text: $settings.s3Endpoint)
-                    TextField("Regione (es. eu-central-003)", text: $settings.s3Region)
-                    TextField("Nome del bucket", text: $settings.s3Bucket)
-                    TextField("Access key", text: $settings.s3Access)
-                    SecureField("Secret key", text: $settings.s3Secret)
-                    TextField("Indirizzo pubblico dei file", text: $settings.s3PublicBase)
+                    Picker("Servizio", selection: $settings.cloudProvider) {
+                        ForEach(CloudProvider.allCases) { Text($0.rawValue).tag($0) }
+                    }
+                    if settings.cloudProvider == .drive {
+                        TextField("ID client Google", text: $settings.driveClientID)
+                        SecureField("Segreto client Google", text: $settings.driveSecret)
+                        if linker.linked {
+                            Text("Google Drive collegato ✓")
+                            Button("Scollega Google Drive", role: .destructive) { linker.unlink() }
+                        } else {
+                            Button("Collega Google Drive") {
+                                linker.link(clientID: settings.driveClientID, secret: settings.driveSecret)
+                            }
+                            .disabled(settings.driveClientID.isEmpty || settings.driveSecret.isEmpty)
+                        }
+                        if let code = linker.code {
+                            Text(code).font(.system(.title, design: .monospaced).bold())
+                            if let u = linker.url, let url = URL(string: u) {
+                                Link("Apri la pagina Google e inserisci il codice", destination: url)
+                            }
+                        }
+                        if !linker.status.isEmpty {
+                            Text(linker.status).font(.caption)
+                        }
+                    } else {
+                        TextField("Indirizzo (endpoint S3)", text: $settings.s3Endpoint)
+                        TextField("Regione (es. eu-central-003)", text: $settings.s3Region)
+                        TextField("Nome del bucket", text: $settings.s3Bucket)
+                        TextField("Access key", text: $settings.s3Access)
+                        SecureField("Secret key", text: $settings.s3Secret)
+                        TextField("Indirizzo pubblico dei file", text: $settings.s3PublicBase)
+                    }
                 } header: {
                     Text("Link online (cloud)")
                 } footer: {
-                    Text("Funziona con Backblaze B2, Cloudflare R2 o qualsiasi storage S3. Dopo l'elaborazione il video viene caricato e il QR porta al link online, che funziona anche senza lo stesso Wi‑Fi. Se l'upload fallisce, il QR torna alla rete locale.")
+                    Text("Dopo l'elaborazione il video viene caricato online e il QR porta al link, che funziona anche senza lo stesso Wi‑Fi. Con Google Drive i video finiscono nella cartella «Magic Party Booth» e chiunque abbia il link può guardarli. Se l'upload fallisce, il QR torna alla rete locale.")
                 }
                 .textInputAutocapitalization(.never)
                 .autocorrectionDisabled()
@@ -293,5 +320,45 @@ struct SettingsView: View {
                 Button("Elimina", role: .destructive) { settings.deleteCurrentTheme() }
             }
         }
+    }
+}
+
+
+@MainActor
+final class DriveLinker: ObservableObject {
+    @Published var code: String?
+    @Published var url: String?
+    @Published var status = ""
+    @Published var linked = GoogleDrive.isLinked
+    private var task: Task<Void, Never>?
+
+    func link(clientID: String, secret: String) {
+        task?.cancel()
+        status = "Richiedo il codice a Google…"
+        task = Task {
+            do {
+                let dc = try await GoogleDrive.requestDeviceCode(clientID: clientID.trimmingCharacters(in: .whitespaces))
+                code = dc.userCode
+                url = dc.verificationURL
+                status = "Apri la pagina, inserisci il codice, scegli il tuo account e accetta. Poi torna qui."
+                try await GoogleDrive.waitForAuthorization(clientID: clientID.trimmingCharacters(in: .whitespaces),
+                                                           secret: secret.trimmingCharacters(in: .whitespaces),
+                                                           code: dc)
+                linked = true
+                code = nil
+                status = ""
+            } catch {
+                code = nil
+                status = "Collegamento non riuscito: \(error.localizedDescription)"
+            }
+        }
+    }
+
+    func unlink() {
+        task?.cancel()
+        GoogleDrive.unlink()
+        linked = false
+        code = nil
+        status = ""
     }
 }

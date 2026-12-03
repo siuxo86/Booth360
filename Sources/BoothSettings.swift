@@ -46,6 +46,13 @@ enum FilterOption: String, CaseIterable, Identifiable {
     var id: String { rawValue }
 }
 
+enum CloudProvider: String, CaseIterable, Identifiable {
+    case drive = "Google Drive"
+    case s3 = "Storage S3"
+
+    var id: String { rawValue }
+}
+
 enum ThemeFileKind {
     case anim, intro, outro
 
@@ -102,6 +109,9 @@ final class BoothSettings: ObservableObject {
     @Published var useLight: Bool { didSet { ud.set(useLight, forKey: "useLight") } }
     @Published var musicStart: Int { didSet { ud.set(musicStart, forKey: "musicStart") } }
     @Published var cloudEnabled: Bool { didSet { ud.set(cloudEnabled, forKey: "cloudEnabled") } }
+    @Published var cloudProvider: CloudProvider { didSet { ud.set(cloudProvider.rawValue, forKey: "cloudProvider") } }
+    @Published var driveClientID: String { didSet { ud.set(driveClientID, forKey: "driveClientID") } }
+    @Published var driveSecret: String { didSet { ud.set(driveSecret, forKey: "driveSecret") } }
     @Published var s3Endpoint: String { didSet { ud.set(s3Endpoint, forKey: "s3Endpoint") } }
     @Published var s3Region: String { didSet { ud.set(s3Region, forKey: "s3Region") } }
     @Published var s3Bucket: String { didSet { ud.set(s3Bucket, forKey: "s3Bucket") } }
@@ -135,6 +145,9 @@ final class BoothSettings: ObservableObject {
         useLight = ud.object(forKey: "useLight") as? Bool ?? false
         musicStart = ud.object(forKey: "musicStart") as? Int ?? 0
         cloudEnabled = ud.object(forKey: "cloudEnabled") as? Bool ?? false
+        cloudProvider = CloudProvider(rawValue: ud.string(forKey: "cloudProvider") ?? "") ?? .drive
+        driveClientID = ud.string(forKey: "driveClientID") ?? ""
+        driveSecret = ud.string(forKey: "driveSecret") ?? ""
         s3Endpoint = ud.string(forKey: "s3Endpoint") ?? ""
         s3Region = ud.string(forKey: "s3Region") ?? ""
         s3Bucket = ud.string(forKey: "s3Bucket") ?? ""
@@ -220,7 +233,7 @@ final class BoothSettings: ObservableObject {
     // MARK: - Cloud
 
     var s3Config: S3Config? {
-        guard cloudEnabled, !s3Endpoint.isEmpty, !s3Bucket.isEmpty, !s3Access.isEmpty,
+        guard !s3Endpoint.isEmpty, !s3Bucket.isEmpty, !s3Access.isEmpty,
               !s3Secret.isEmpty, !s3PublicBase.isEmpty else { return nil }
         return S3Config(endpoint: s3Endpoint, region: s3Region.isEmpty ? "auto" : s3Region,
                         bucket: s3Bucket, accessKey: s3Access, secretKey: s3Secret,
