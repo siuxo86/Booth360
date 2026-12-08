@@ -194,11 +194,11 @@ struct SettingsView: View {
                     Picker("Velocità", selection: $settings.speed) {
                         ForEach(SpeedOption.allCases) { Text($0.rawValue).tag($0) }
                     }
-                    .pickerStyle(.segmented)
+                    .pickerStyle(.menu)
                 } header: {
                     Text("Registrazione")
                 } footer: {
-                    Text("Rampa: velocità normale, poi rallentatore al centro, poi di nuovo normale. Per uno slow motion fluido usa 240 o 120 fps e tanta luce.")
+                    Text("Rampa: velocità normale, poi rallentatore al centro, poi di nuovo normale. Lento all'inizio: parte al rallentatore e poi va a velocità normale. Lento alla fine: normale, poi rallentatore negli ultimi secondi. Veloce ×2: il video va al doppio della velocità (dura la metà). Per uno slow motion fluido usa 240 o 120 fps e tanta luce.")
                 }
 
                 Section("Logo / cornice del tema") {
@@ -228,7 +228,7 @@ struct SettingsView: View {
                 } header: {
                     Text("Effetti e filtri")
                 } footer: {
-                    Text("Reverse: il video al contrario. Boomerang: avanti e poi indietro. L'elaborazione dura un po' di più.\n\nFiltri: Bianco e nero, Seppia = colori d'epoca. Vivace e Pop = colori più forti. Vintage e Caldo = look da vecchia foto. Neon = colori accesi con un alone luminoso. Cinema = look da film con bordi scuri. Sogno = immagine morbida e luminosa.")
+                    Text("Reverse: il video al contrario. Boomerang: avanti e poi indietro. Fermo immagine: a metà il video si blocca quasi su un'immagine per un secondo, poi riparte. L'elaborazione dura un po' di più.\n\nFiltri: Bianco e nero, Seppia = colori d'epoca. Vivace e Pop = colori più forti. Vintage e Caldo = look da vecchia foto. Neon = colori accesi con un alone luminoso. Cinema = look da film con bordi scuri. Sogno = immagine morbida e luminosa. Fumetto = sembra disegnato a fumetto. Pixel = immagine a quadratoni, come un videogioco antico. Caleidoscopio = l'immagine si ripete a specchio come in un caleidoscopio. Lente = il centro si ingrandisce come in uno specchio deformante. Contorni neon = solo i contorni, luminosi su sfondo nero.")
                 }
 
                 Section {
@@ -236,10 +236,11 @@ struct SettingsView: View {
                     Toggle("Lampi di luce a ritmo", isOn: $settings.fxFlash)
                     Toggle("Bordi scuri (vignetta)", isOn: $settings.fxVignette)
                     Toggle("Alone luminoso", isOn: $settings.fxGlow)
+                    Toggle("Scritta con nome e data dell'evento", isOn: $settings.fxText)
                 } header: {
                     Text("Effetti extra")
                 } footer: {
-                    Text("Zoom a ritmo: l'immagine pulsa leggermente come un battito, come in discoteca. Lampi di luce: un breve lampo chiaro ogni due battiti. Bordi scuri: i lati del video si scuriscono e il centro risalta. Alone luminoso: le luci e i colori chiari brillano. Sono tutti spenti all'inizio: provali con un video di prova prima di usarli all'evento. Il ritmo è fisso (circa 125 battiti al minuto) e non segue la musica nota per nota.")
+                    Text("Zoom a ritmo: l'immagine pulsa leggermente come un battito, come in discoteca. Lampi di luce: un breve lampo chiaro ogni due battiti. Bordi scuri: i lati del video si scuriscono e il centro risalta. Alone luminoso: le luci e i colori chiari brillano. Scritta: il nome e la data dell'evento (quelli scritti sopra, in «Evento di stasera») compaiono in basso sul video. Sono tutti spenti all'inizio: provali con un video di prova prima di usarli all'evento. Il ritmo è fisso (circa 125 battiti al minuto) e non segue la musica nota per nota.")
                 }
 
                 Section {

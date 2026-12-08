@@ -5,6 +5,9 @@ enum SpeedOption: String, CaseIterable, Identifiable {
     case half = "Slow ½"
     case quarter = "Slow ¼"
     case ramp = "Rampa"
+    case fast = "Veloce ×2"
+    case slowStart = "Lento all'inizio"
+    case slowEnd = "Lento alla fine"
 
     var id: String { rawValue }
 
@@ -13,11 +16,12 @@ enum SpeedOption: String, CaseIterable, Identifiable {
         switch self {
         case .normal: return 1
         case .half: return 2
-        case .quarter, .ramp: return 4
+        case .quarter, .ramp, .slowStart, .slowEnd: return 4
+        case .fast: return 0.5
         }
     }
 
-    var isRamp: Bool { self == .ramp }
+    var isRamp: Bool { self == .ramp || self == .slowStart || self == .slowEnd }
 }
 
 enum OverlayMode: String, CaseIterable, Identifiable, Codable {
@@ -32,6 +36,7 @@ enum EffectOption: String, CaseIterable, Identifiable {
     case none = "Nessuno"
     case reverse = "Reverse"
     case boomerang = "Boomerang"
+    case freeze = "Fermo immagine"
 
     var id: String { rawValue }
 }
@@ -47,6 +52,11 @@ enum FilterOption: String, CaseIterable, Identifiable {
     case warm = "Caldo"
     case pop = "Pop"
     case dreamy = "Sogno"
+    case comic = "Fumetto"
+    case pixel = "Pixel"
+    case kaleido = "Caleidoscopio"
+    case lens = "Lente"
+    case edges = "Contorni neon"
 
     var id: String { rawValue }
 }
@@ -157,6 +167,7 @@ final class BoothSettings: ObservableObject {
     @Published var fxFlash: Bool { didSet { ud.set(fxFlash, forKey: "fxFlash") } }
     @Published var fxVignette: Bool { didSet { ud.set(fxVignette, forKey: "fxVignette") } }
     @Published var fxGlow: Bool { didSet { ud.set(fxGlow, forKey: "fxGlow") } }
+    @Published var fxText: Bool { didSet { ud.set(fxText, forKey: "fxText") } }
     @Published var useBuiltInMusic: Bool { didSet { ud.set(useBuiltInMusic, forKey: "useBuiltInMusic") } }
     @Published var keepOriginals: Bool { didSet { ud.set(keepOriginals, forKey: "keepOriginals2") } }
     @Published var themes: [Theme] { didSet { saveThemes() } }
@@ -215,6 +226,7 @@ final class BoothSettings: ObservableObject {
         fxFlash = ud.object(forKey: "fxFlash") as? Bool ?? false
         fxVignette = ud.object(forKey: "fxVignette") as? Bool ?? false
         fxGlow = ud.object(forKey: "fxGlow") as? Bool ?? false
+        fxText = ud.object(forKey: "fxText") as? Bool ?? false
         useBuiltInMusic = ud.object(forKey: "useBuiltInMusic") as? Bool ?? true
         keepOriginals = ud.object(forKey: "keepOriginals2") as? Bool ?? false
 

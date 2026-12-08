@@ -35,6 +35,8 @@ struct ProcessOptions {
     var flash = false
     var vignette = false
     var glow = false
+    var speedStyle: SpeedOption = .normal
+    var overlayText: String?         // scritta (nome evento + data) sul video
 }
 
 enum VideoProcessor {
@@ -45,11 +47,11 @@ enum VideoProcessor {
                         options: ProcessOptions,
                         progress: @escaping (Float) -> Void) async throws -> URL {
 
-        let hasOverlay = options.animatedOverlay != nil
+        let hasOverlay = options.animatedOverlay != nil || options.overlayText != nil
             || (options.overlay != nil && options.overlayMode != .none)
         let wantsIntro = options.introURL != nil || (options.introLogo && options.overlay != nil)
         let wantsOutro = options.outroURL != nil || (options.outroLogo && options.overlay != nil)
-        let needs3 = options.effect != .none || wantsIntro || wantsOutro || options.musicURL != nil
+        let needs3 = options.effect == .reverse || options.effect == .boomerang || wantsIntro || wantsOutro || options.musicURL != nil
         let stages = Float(1 + (hasOverlay ? 1 : 0) + (needs3 ? 1 : 0))
 
         let tmp = FileManager.default.temporaryDirectory
@@ -108,10 +110,20 @@ enum VideoProcessor {
         vt.preferredTransform = transform
 
         if options.ramp {
-            VideoProcessor.applyRamp(to: comp, duration: duration, peak: options.speedFactor)
+            VideoProcessor.applyRamp(to: comp, duration: duration, peak: options.speedFactor, style: options.speedStyle)
         } else if options.speedFactor != 1 {
             comp.scaleTimeRange(fullRange,
                                 toDuration: CMTimeMultiplyByFloat64(duration, multiplier: options.speedFactor))
+        }
+
+        // Fermo immagine: a metà il video quasi si blocca per un secondo
+        if options.effect == .freeze {
+            let half = CMTimeMultiplyByFloat64(comp.duration, multiplier: 0.5)
+            let hold = CMTime(seconds: 0.03, preferredTimescale: 600)
+            if comp.duration.seconds > 1 {
+                comp.scaleTimeRange(CMTimeRange(start: half, duration: hold),
+                                    toDuration: CMTime(seconds: 1.0, preferredTimescale: 600))
+            }
         }
 
         let mirror = options.mirror
@@ -145,6 +157,16 @@ enum VideoProcessor {
                                              parameters: [kCIInputSaturationKey: 1.9, kCIInputContrastKey: 1.2])
             case .dreamy:
                 image = image.applyingFilter("CIBloom", parameters: [kCIInputRadiusKey: 14, kCIInputIntensityKey: 0.8])
+            case .comic: image = image.applyingFilter("CIComicEffect")
+            case .pixel: image = image.applyingFilter("CIPixellate", parameters: [kCIInputScaleKey: 14])
+            case .kaleido:
+                image = image.applyingFilter("CIKaleidoscope", parameters: [
+                    kCIInputCenterKey: CIVector(x: extent.midX, y: extent.midY), "inputCount": 6])
+            case .lens:
+                image = image.applyingFilter("CIBumpDistortion", parameters: [
+                    kCIInputCenterKey: CIVector(x: extent.midX, y: extent.midY),
+                    kCIInputRadiusKey: min(extent.width, extent.height) * 0.6, kCIInputScaleKey: 0.7])
+            case .edges: image = image.applyingFilter("CIEdges", parameters: [kCIInputIntensityKey: 8])
             }
             let t = request.compositionTime.seconds
             if glow {
@@ -244,7 +266,7 @@ enum VideoProcessor {
         // Logo / cornice (statici) oppure GIF/APNG animato
         let staticCG = options.overlay?.cgImage
         let overlayCG = gif?.frames.first ?? (options.overlayMode != .none ? staticCG : nil)
-        if let cg = overlayCG {
+        if overlayCG != nil || options.overlayText != nil {
             let parent = CALayer()
             parent.frame = CGRect(origin: .zero, size: renderSize)
             let videoLayer = CALayer()
@@ -252,17 +274,19 @@ enum VideoProcessor {
             parent.addSublayer(videoLayer)
 
             let overlayLayer = CALayer()
-            overlayLayer.contents = cg
-            let mode: OverlayMode = options.overlayMode == .none ? .frame : options.overlayMode
-            if mode == .frame {
-                overlayLayer.frame = parent.frame
-            } else {
-                let w = renderSize.width * 0.4
-                let h = w * CGFloat(cg.height) / CGFloat(cg.width)
-                // In questo contesto l'origine (0,0) è in basso a sinistra
-                overlayLayer.frame = CGRect(x: (renderSize.width - w) / 2,
-                                            y: renderSize.height * 0.05,
-                                            width: w, height: h)
+            if let cg = overlayCG {
+                overlayLayer.contents = cg
+                let mode: OverlayMode = options.overlayMode == .none ? .frame : options.overlayMode
+                if mode == .frame {
+                    overlayLayer.frame = parent.frame
+                } else {
+                    let w = renderSize.width * 0.4
+                    let h = w * CGFloat(cg.height) / CGFloat(cg.width)
+                    // In questo contesto l'origine (0,0) è in basso a sinistra
+                    overlayLayer.frame = CGRect(x: (renderSize.width - w) / 2,
+                                                y: renderSize.height * 0.05,
+                                                width: w, height: h)
+                }
             }
             if let gif, gif.frames.count > 1 {
                 let anim = CAKeyframeAnimation(keyPath: "contents")
@@ -275,7 +299,24 @@ enum VideoProcessor {
                 anim.isRemovedOnCompletion = false
                 overlayLayer.add(anim, forKey: "gif")
             }
-            parent.addSublayer(overlayLayer)
+            if overlayCG != nil { parent.addSublayer(overlayLayer) }
+            if let text = options.overlayText {
+                let tl = CATextLayer()
+                tl.string = text
+                tl.fontSize = renderSize.width * 0.055
+                tl.font = UIFont.boldSystemFont(ofSize: tl.fontSize)
+                tl.foregroundColor = UIColor.white.cgColor
+                tl.alignmentMode = .center
+                tl.isWrapped = true
+                tl.contentsScale = 2
+                tl.shadowColor = UIColor.black.cgColor
+                tl.shadowOpacity = 0.9
+                tl.shadowRadius = 6
+                tl.shadowOffset = .zero
+                tl.frame = CGRect(x: renderSize.width * 0.05, y: renderSize.height * 0.15,
+                                  width: renderSize.width * 0.9, height: renderSize.height * 0.12)
+                parent.addSublayer(tl)
+            }
             vc.animationTool = AVVideoCompositionCoreAnimationTool(
                 postProcessingAsVideoLayer: videoLayer, in: parent)
         }
@@ -314,7 +355,7 @@ enum VideoProcessor {
 
         // Video principale con eventuale effetto
         switch options.effect {
-        case .none:
+        case .none, .freeze:
             parts.append(main)
         case .reverse, .boomerang:
             let rev = tmp.appendingPathComponent("rev-\(tag).mp4")
@@ -452,18 +493,29 @@ enum VideoProcessor {
 
 extension VideoProcessor {
     /// Rampa di velocità: normale → rallenta gradualmente → resta lento al centro → riaccelera → normale
-    static func applyRamp(to comp: AVMutableComposition, duration: CMTime, peak: Double) {
+    static func applyRamp(to comp: AVMutableComposition, duration: CMTime, peak: Double, style: SpeedOption = .ramp) {
         let timescale: CMTimeScale = 600
         let total = Double(Int64((duration.seconds * Double(timescale)).rounded()))
         func tick(_ fraction: Double) -> Int64 { Int64((total * fraction).rounded()) }
 
-        // Confini (in frazioni del video originale) e fattore di rallentamento di ogni tratto
-        let fractions: [Double] = [0.20, 0.2375, 0.275, 0.3125, 0.35, 0.65, 0.6875, 0.725, 0.7625, 0.80]
         let steps = 4.0
-        var factors: [Double] = []
-        for i in 0..<4 { factors.append(1 + (peak - 1) * (Double(i) + 0.5) / steps) }
-        factors.append(peak)
-        for j in 0..<4 { factors.append(1 + (peak - 1) * (1 - (Double(j) + 0.5) / steps)) }
+        func down() -> [Double] { (0..<4).map { 1 + (peak - 1) * (1 - (Double($0) + 0.5) / steps) } }
+        func up() -> [Double] { (0..<4).map { 1 + (peak - 1) * (Double($0) + 0.5) / steps } }
+
+        // Confini (in frazioni del video originale) e fattore di rallentamento di ogni tratto
+        var fractions: [Double]
+        var factors: [Double]
+        switch style {
+        case .slowStart:
+            fractions = [0, 0.30, 0.3375, 0.375, 0.4125, 0.45]
+            factors = [peak] + down()
+        case .slowEnd:
+            fractions = [0.55, 0.5875, 0.625, 0.6625, 0.70, 1.0]
+            factors = up() + [peak]
+        default:
+            fractions = [0.20, 0.2375, 0.275, 0.3125, 0.35, 0.65, 0.6875, 0.725, 0.7625, 0.80]
+            factors = up() + [peak] + down()
+        }
 
         // Dal fondo verso l'inizio, così i tratti precedenti restano al loro posto
         for k in (0..<factors.count).reversed() {

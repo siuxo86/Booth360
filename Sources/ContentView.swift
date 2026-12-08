@@ -308,6 +308,7 @@ struct ContentView: View {
         var o = ProcessOptions(speedFactor: settings.speed.factor,
                                overlayMode: theme.overlayMode)
         o.ramp = settings.speed.isRamp
+        o.speedStyle = settings.speed
         o.mirror = settings.mirrorVideo
         o.filter = settings.filter
         o.effect = settings.effect
@@ -315,6 +316,8 @@ struct ContentView: View {
         o.flash = settings.fxFlash
         o.vignette = settings.fxVignette
         o.glow = settings.fxGlow
+        let evText = settings.fullEventName.replacingOccurrences(of: " - ", with: "\n")
+        o.overlayText = (settings.fxText && !evText.isEmpty) ? evText : nil
         o.overlay = settings.overlayImage(for: theme)
         if settings.useAnimOverlay { o.animatedOverlay = settings.fileURL(.anim, for: theme) }
         if settings.useIntro {
