@@ -137,8 +137,8 @@ async function wireSave(id, name) {
   let file = null;
   try { file = await prepare(id, name); }
   catch (e) {
-    if (box) box.innerHTML = '<div class="ld">Non riesco a caricare il video.<br><small>Controlla la connessione e riprova.</small></div>';
-    btn.disabled = false; btn.textContent = "↻ Riprova";
+    if (box) box.innerHTML = '<video controls playsinline preload="metadata" src="' + media(id) + '"></video>';
+    btn.disabled = false; btn.textContent = "↻ Riprova a salvare";
     btn.onclick = () => { btn.disabled = true; btn.textContent = "Preparo il video…"; if (box) box.innerHTML = '<div class="ld">⏳ Sto caricando il video… <b id="pct-' + id + '">0%</b></div>'; wireSave(id, name); };
     return;
   }
