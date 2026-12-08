@@ -83,7 +83,7 @@ if (THEME) document.body.classList.add("t-" + THEME);
 if (ACC && /^[0-9a-fA-F]{6}$/.test(ACC)) document.documentElement.style.setProperty("--acc", "#" + ACC);
 if (EVENT) { $("ev").textContent = EVENT; document.title = EVENT + " – Magic Party Booth"; }
 
-const media = id => "https://www.googleapis.com/drive/v3/files/" + id + "?alt=media&key=" + API_KEY;
+const media = id => "https://www.googleapis.com/download/drive/v3/files/" + id + "?alt=media&key=" + API_KEY;
 const direct = id => "https://drive.usercontent.google.com/download?id=" + id + "&export=download&confirm=t";
 const prev = id => "https://drive.google.com/file/d/" + id + "/preview";
 const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
