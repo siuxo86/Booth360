@@ -405,6 +405,9 @@ struct ContentView: View {
                 let saved = await PhotoSaver.save(output)
                 server.serve(output)
                 lastSaved = saved
+                if !saved {
+                    errorMessage = "Attenzione: il video NON è stato salvato nella galleria dell'iPhone (spazio finito o permesso Foto negato). È comunque nella coda di invio online."
+                }
                 lastResult = output
                 await finishRaw(raw)
                 uploadToCloud(output)
