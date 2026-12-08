@@ -1,3 +1,4 @@
+import UIKit
 import SwiftUI
 import AVKit
 
@@ -35,6 +36,7 @@ struct ContentView: View {
     @StateObject private var volume = VolumeWatcher()
     @StateObject private var uploads = UploadQueue()
     @State private var pendingRaw: [URL] = []
+    @State private var didAutoRecover = false
     @State private var freeGB: Double?
 
     var body: some View {
@@ -87,6 +89,10 @@ struct ContentView: View {
             }
             uploads.start()
             pendingRaw = RawStore.pending()
+            if !didAutoRecover {
+                didAutoRecover = true
+                if !pendingRaw.isEmpty { recoverPending() }
+            }
             freeGB = FreeSpace.gb()
             volume.onPress = {
                 guard !showSettings, settings.volumeStart else { return }
@@ -385,6 +391,11 @@ struct ContentView: View {
         let previous = chain
         chain = Task { @MainActor in
             await previous?.value
+            var bg = UIBackgroundTaskIdentifier.invalid
+            bg = UIApplication.shared.beginBackgroundTask(withName: "elabora") {
+                UIApplication.shared.endBackgroundTask(bg); bg = .invalid
+            }
+            defer { if bg != .invalid { UIApplication.shared.endBackgroundTask(bg) } }
             do {
                 let output = try await VideoProcessor.process(input: raw, options: options) { _ in }
                 let saved = await PhotoSaver.save(output)
