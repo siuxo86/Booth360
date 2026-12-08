@@ -125,6 +125,18 @@ final class BoothSettings: ObservableObject {
     @Published var startAlert: String { didSet { ud.set(startAlert, forKey: "startAlert") } }
     @Published var endAlert: String { didSet { ud.set(endAlert, forKey: "endAlert") } }
     @Published var eventName: String { didSet { ud.set(eventName, forKey: "eventName") } }
+    @Published var eventDate: Date {
+        didSet { ud.set(eventDate, forKey: "eventDate"); ud.set(Date(), forKey: "eventDateSetAt") }
+    }
+    /// Nome completo dell'evento: "Nome - gg-mm-aaaa" (vuoto se il nome non c'è)
+    var fullEventName: String {
+        let n = eventName.trimmingCharacters(in: .whitespaces)
+        if n.isEmpty { return "" }
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "it_IT")
+        f.dateFormat = "dd-MM-yyyy"
+        return "\(n) - \(f.string(from: eventDate))"
+    }
     @Published var useGallery: Bool { didSet { ud.set(useGallery, forKey: "useGallery") } }
     @Published var driveClientID: String { didSet { ud.set(driveClientID, forKey: "driveClientID") } }
     @Published var driveSecret: String { didSet { ud.set(driveSecret, forKey: "driveSecret") } }
@@ -169,6 +181,14 @@ final class BoothSettings: ObservableObject {
         startAlert = ud.string(forKey: "startAlert") ?? "Preparati! Si parte"
         endAlert = ud.string(forKey: "endAlert") ?? "Fine! Puoi scendere 🎉"
         eventName = ud.string(forKey: "eventName") ?? ""
+        // la data dell'evento è oggi, a meno che sia stata scelta di recente (serata che passa la mezzanotte)
+        if let d = ud.object(forKey: "eventDate") as? Date,
+           let at = ud.object(forKey: "eventDateSetAt") as? Date,
+           Date().timeIntervalSince(at) < 18 * 3600 {
+            eventDate = d
+        } else {
+            eventDate = Date()
+        }
         useGallery = ud.object(forKey: "useGallery") as? Bool ?? true
         driveClientID = ud.string(forKey: "driveClientID") ?? ""
         driveSecret = ud.string(forKey: "driveSecret") ?? ""

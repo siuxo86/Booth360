@@ -229,7 +229,7 @@ enum GoogleDrive {
         start.setValue("application/json; charset=UTF-8", forHTTPHeaderField: "Content-Type")
         start.setValue("video/mp4", forHTTPHeaderField: "X-Upload-Content-Type")
         start.setValue(String(size), forHTTPHeaderField: "X-Upload-Content-Length")
-        start.httpBody = try JSONSerialization.data(withJSONObject: ["name": file.lastPathComponent, "parents": [folder]])
+        start.httpBody = try JSONSerialization.data(withJSONObject: ["name": file.lastPathComponent, "parents": [folder], "mimeType": "video/mp4"])
         let (d1, r1) = try await URLSession.shared.data(for: start)
         guard let h1 = r1 as? HTTPURLResponse else { throw ProcessError.exportFailed("nessuna risposta da Google") }
         if h1.statusCode == 404 { return nil }

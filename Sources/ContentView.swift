@@ -84,7 +84,7 @@ struct ContentView: View {
                 return UploadConfig(provider: st.cloudProvider, s3: st.s3Config,
                                     clientID: st.driveClientID.trimmingCharacters(in: .whitespaces),
                                     secret: st.driveSecret.trimmingCharacters(in: .whitespaces),
-                                    event: st.eventName.trimmingCharacters(in: .whitespaces),
+                                    event: st.fullEventName,
                                     useGallery: st.useGallery)
             }
             uploads.start()
@@ -368,9 +368,9 @@ struct ContentView: View {
 
     private var eventLink: String? {
         guard settings.cloudEnabled, settings.cloudProvider == .drive, settings.useGallery,
-              let f = GoogleDrive.cachedFolder(event: settings.eventName.trimmingCharacters(in: .whitespaces))
+              let f = GoogleDrive.cachedFolder(event: settings.fullEventName)
         else { return nil }
-        return Gallery.link(folder: f, event: settings.eventName.trimmingCharacters(in: .whitespaces))
+        return Gallery.link(folder: f, event: settings.fullEventName)
     }
 
     private func uploadStatus(_ url: URL) -> String? {

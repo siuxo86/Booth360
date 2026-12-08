@@ -97,6 +97,11 @@ struct SettingsView: View {
                 Section {
                     TextField("Nome dell'evento (es. Matrimonio Rossi)", text: $settings.eventName)
                         .font(.headline)
+                    DatePicker("Data dell'evento", selection: $settings.eventDate, displayedComponents: .date)
+                    if !settings.fullEventName.isEmpty {
+                        Text("Cartella online: Magic Party Booth - \(settings.fullEventName)")
+                            .font(.footnote).foregroundColor(.secondary)
+                    }
                 } header: {
                     Text("Evento di stasera")
                 } footer: {

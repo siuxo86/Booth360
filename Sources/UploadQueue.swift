@@ -91,7 +91,7 @@ final class UploadQueue: ObservableObject {
     private static func niceName(event: String) -> String {
         let f = DateFormatter()
         f.locale = Locale(identifier: "it_IT")
-        f.dateFormat = "yyyy-MM-dd HH.mm.ss"
+        f.dateFormat = event.isEmpty ? "yyyy-MM-dd HH.mm.ss" : "HH.mm.ss"   // se c'è l'evento la data è già nel nome
         let bad = CharacterSet(charactersIn: "/\\:*?\"<>|")
         var ev = event.components(separatedBy: bad).joined(separator: " ").trimmingCharacters(in: .whitespaces)
         if ev.isEmpty { ev = "Booth" }
@@ -240,7 +240,7 @@ struct EventQRView: View {
         NavigationView {
             ScrollView {
                 VStack(spacing: 16) {
-                    Text(settings.eventName.isEmpty ? "Magic Party Booth" : settings.eventName)
+                    Text(settings.fullEventName.isEmpty ? "Magic Party Booth" : settings.fullEventName)
                         .font(.title2.bold())
                     if let link, let qr = QRCode.image(from: link) {
                         Image(uiImage: qr)
@@ -287,7 +287,7 @@ struct EventQRView: View {
     private func prepare() async {
         loading = true
         error = nil
-        let event = settings.eventName.trimmingCharacters(in: .whitespaces)
+        let event = settings.fullEventName
         do {
             guard GoogleDrive.isLinked else { throw ProcessError.exportFailed("Collega prima Google Drive") }
             let folder = try await GoogleDrive.eventFolder(clientID: settings.driveClientID.trimmingCharacters(in: .whitespaces),
