@@ -1,3 +1,4 @@
+import UIKit
 import SwiftUI
 import PhotosUI
 import UniformTypeIdentifiers
@@ -59,6 +60,43 @@ struct SettingsView: View {
     @State private var infoMessage: String?
     @StateObject private var linker = DriveLinker()
     @State private var showEventQR = false
+    @State private var linkMessage: String?
+    @State private var shareItems: [Any] = []
+    @State private var showShare = false
+
+    private var linkReady: Bool {
+        GoogleDrive.isLinked && settings.cloudProvider == .drive && !settings.fullEventName.isEmpty
+    }
+
+    private func eventLinkString() async -> String? {
+        let ev = settings.fullEventName
+        do {
+            let folder = try await GoogleDrive.eventFolder(clientID: settings.driveClientID.trimmingCharacters(in: .whitespaces),
+                                                           secret: settings.driveSecret.trimmingCharacters(in: .whitespaces),
+                                                           event: ev)
+            return Gallery.link(folder: folder, event: ev)
+        } catch {
+            linkMessage = "Non riesco a creare il link: \(error.localizedDescription)"
+            return nil
+        }
+    }
+
+    private func copyEventLink() async {
+        linkMessage = "Preparo il link…"
+        if let l = await eventLinkString() {
+            UIPasteboard.general.string = l
+            linkMessage = "Link copiato ✓ Incollalo dove vuoi (WhatsApp, SMS…)"
+        }
+    }
+
+    private func shareEventLink() async {
+        linkMessage = "Preparo il link…"
+        if let l = await eventLinkString() {
+            linkMessage = nil
+            shareItems = [l]
+            showShare = true
+        }
+    }
     @State private var confirmDelete = false
 
     private var themeBinding: Binding<UUID> {
@@ -101,6 +139,26 @@ struct SettingsView: View {
                     if !settings.fullEventName.isEmpty {
                         Text("Cartella online: Magic Party Booth - \(settings.fullEventName)")
                             .font(.footnote).foregroundColor(.secondary)
+                    }
+                    Button { showEventQR = true } label: {
+                        Label("Vedi il QR code dell'evento", systemImage: "qrcode")
+                    }
+                    .disabled(!linkReady)
+                    Button {
+                        Task { await copyEventLink() }
+                    } label: {
+                        Label("Copia il link dell'evento", systemImage: "doc.on.doc")
+                    }
+                    .disabled(!linkReady)
+                    Button {
+                        Task { await shareEventLink() }
+                    } label: {
+                        Label("Invia il link (WhatsApp…)", systemImage: "paperplane")
+                    }
+                    .disabled(!linkReady)
+                    NavigationLink("Eventi creati (rivedi i QR)") { EventListView() }
+                    if let m = linkMessage {
+                        Text(m).font(.footnote).foregroundColor(.secondary)
                     }
                 } header: {
                     Text("Evento di stasera")
@@ -211,9 +269,6 @@ struct SettingsView: View {
                         Text("Festa (viola e rosa)").tag("festa")
                         Text("Romantico (rosa cipria)").tag("romantico")
                     }
-                    Button("Mostra il QR dell'evento") { showEventQR = true }
-                        .disabled(!GoogleDrive.isLinked || settings.cloudProvider != .drive)
-                    NavigationLink("Eventi creati (rivedi i QR)") { EventListView() }
                     Picker("Servizio", selection: $settings.cloudProvider) {
                         ForEach(CloudProvider.allCases) { Text($0.rawValue).tag($0) }
                     }
@@ -357,6 +412,7 @@ struct SettingsView: View {
                 if let backupURL { ShareSheet(items: [backupURL]) }
             }
             .sheet(isPresented: $showEventQR) { EventQRView(settings: settings) }
+            .sheet(isPresented: $showShare) { ActivityView(items: shareItems) }
             .alert("Booth360", isPresented: Binding(get: { infoMessage != nil },
                                                     set: { if !$0 { infoMessage = nil } })) {
                 Button("OK") {}
@@ -408,4 +464,13 @@ final class DriveLinker: ObservableObject {
         code = nil
         status = ""
     }
+}
+
+
+struct ActivityView: UIViewControllerRepresentable {
+    let items: [Any]
+    func makeUIViewController(context: Context) -> UIActivityViewController {
+        UIActivityViewController(activityItems: items, applicationActivities: nil)
+    }
+    func updateUIViewController(_ vc: UIActivityViewController, context: Context) {}
 }
