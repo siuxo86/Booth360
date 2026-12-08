@@ -172,6 +172,23 @@ struct ContentView: View {
                     Text(err).padding().background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 12))
                 }
                 Spacer()
+                if settings.showZoom {
+                    HStack {
+                        Image(systemName: "minus.magnifyingglass")
+                        Slider(value: $zoom, in: 1...4)
+                        Image(systemName: "plus.magnifyingglass")
+                    }
+                    .padding(.horizontal, 40)
+                }
+                if settings.showStartButton || !settings.volumeStart {
+                    Button(action: startBooth) {
+                        ZStack {
+                            Circle().stroke(Color.white, lineWidth: 4).frame(width: 90, height: 90)
+                            Circle().fill(Color.red).frame(width: 72, height: 72)
+                        }
+                    }
+                    .padding(.bottom, 14)
+                }
                 if !pendingRaw.isEmpty {
                     Button {
                         recoverPending()
@@ -200,25 +217,7 @@ struct ContentView: View {
                             .background(.ultraThinMaterial, in: Capsule())
                     }
                 }
-                if settings.showZoom {
-                    HStack {
-                        Image(systemName: "minus.magnifyingglass")
-                        Slider(value: $zoom, in: 1...4)
-                        Image(systemName: "plus.magnifyingglass")
-                    }
-                    .padding(.horizontal, 40)
-                }
-                if settings.showStartButton || !settings.volumeStart {
-                    Button(action: startBooth) {
-                        ZStack {
-                            Circle().stroke(Color.white, lineWidth: 4).frame(width: 90, height: 90)
-                            Circle().fill(Color.red).frame(width: 72, height: 72)
-                        }
-                    }
-                    .padding(.bottom, 40)
-                } else {
-                    Color.clear.frame(height: 130)
-                }
+                Color.clear.frame(height: 6)
             }
 
         case .countdown(let n):
