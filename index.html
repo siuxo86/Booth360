@@ -56,6 +56,9 @@
   .bar { height:6px; background:#2a2a2a; border-radius:4px; overflow:hidden; margin-bottom:8px; }
   .bar i { display:block; height:100%; width:40%; background:var(--acc); border-radius:4px; animation:slide 1.1s ease-in-out infinite; }
   @keyframes slide { 0%{margin-left:-40%} 100%{margin-left:100%} }
+  .seek { padding:12px 0 6px; cursor:pointer; touch-action:none; }
+  .seek .trk { height:6px; background:#2a2a2a; border-radius:4px; overflow:hidden; }
+  .seek i { display:block; height:100%; width:0; background:var(--acc); }
   .ld small { color:var(--mut); }
   footer { text-align:center; color:var(--mut); font-size:12px; padding:10px 10px 36px; opacity:.8; }
 </style>
@@ -86,7 +89,7 @@ const FOLDER = q.get("f"), MINE = q.get("v"), EVENT = q.get("n"), THEME = q.get(
 const $ = id => document.getElementById(id);
 if (THEME) document.body.classList.add("t-" + THEME);
 if (ACC && /^[0-9a-fA-F]{6}$/.test(ACC)) document.documentElement.style.setProperty("--acc", "#" + ACC);
-if (EVENT) { const evn = EVENT.replace(/(\d{1,2})-(\d{1,2})-(\d{4})/g, "$1/$2/$3"); $("ev").textContent = evn; document.title = evn + " – Magic Party Booth"; }
+if (EVENT) { const evn = EVENT.replace(/\s*[-–—]*\s*(\d{1,2})[-\/](\d{1,2})[-\/](\d{4})/g, " $1/$2/$3").trim(); $("ev").textContent = evn; document.title = evn + " – Magic Party Booth"; }
 
 const media = id => "https://www.googleapis.com/download/drive/v3/files/" + id + "?alt=media&key=" + API_KEY;
 const direct = id => "https://drive.usercontent.google.com/download?id=" + id + "&export=download&confirm=t";
@@ -128,6 +131,7 @@ function help() {
 
 function card(id, name) {
   return '<div class="player" id="pl-' + id + '"><div class="ld">⏳ Sto caricando il video… <b id="pct-' + id + '">0%</b><br><small>pochi secondi, poi parte da solo</small></div></div>' +
+    '<div class="seek" id="sk-' + id + '"><div class="trk"><i></i></div></div>' +
     '<button class="btn" id="save-' + id + '" data-id="' + id + '" data-name="' + (name || "") + '" disabled>Preparo il video…</button><div class="note" id="note-' + id + '"></div>' + help();
 }
 function frameHtml(id) {
@@ -139,9 +143,21 @@ function frameFallback(img, id) {
 function setupPlayer(box, src) {
   box.innerHTML = '<video playsinline loop preload="auto" src="' + src + '"></video><div class="pp">▶</div>';
   const v = box.querySelector("video"), pp = box.querySelector(".pp");
+  const sk = box.nextElementSibling, fill = sk && sk.querySelector("i");
   const sync = () => { pp.style.display = v.paused ? "flex" : "none"; };
   v.addEventListener("play", sync); v.addEventListener("pause", sync);
+  v.addEventListener("timeupdate", () => { if (fill && v.duration) fill.style.width = (100 * v.currentTime / v.duration) + "%"; });
   box.onclick = () => { v.paused ? v.play().catch(() => {}) : v.pause(); };
+  if (sk) {
+    const seekTo = e => {
+      const r = sk.getBoundingClientRect(), x = (e.touches ? e.touches[0].clientX : e.clientX) - r.left;
+      if (v.duration) { v.currentTime = Math.max(0, Math.min(1, x / r.width)) * v.duration; }
+    };
+    let down = false;
+    sk.onpointerdown = e => { down = true; seekTo(e); try { sk.setPointerCapture(e.pointerId); } catch (x) {} };
+    sk.onpointermove = e => { if (down) seekTo(e); };
+    sk.onpointerup = sk.onpointercancel = () => { down = false; };
+  }
 }
 
 async function wireSave(id, name) {
