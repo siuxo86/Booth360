@@ -208,13 +208,17 @@ struct ContentView: View {
                     }
                     .padding(.horizontal, 40)
                 }
-                Button(action: startBooth) {
-                    ZStack {
-                        Circle().stroke(Color.white, lineWidth: 4).frame(width: 90, height: 90)
-                        Circle().fill(Color.red).frame(width: 72, height: 72)
+                if settings.showStartButton || !settings.volumeStart {
+                    Button(action: startBooth) {
+                        ZStack {
+                            Circle().stroke(Color.white, lineWidth: 4).frame(width: 90, height: 90)
+                            Circle().fill(Color.red).frame(width: 72, height: 72)
+                        }
                     }
+                    .padding(.bottom, 40)
+                } else {
+                    Color.clear.frame(height: 130)
                 }
-                .padding(.bottom, 40)
             }
 
         case .countdown(let n):

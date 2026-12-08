@@ -273,6 +273,11 @@ struct SettingsView: View {
                 Section {
                     Toggle("Conserva i video originali in Foto", isOn: $settings.keepOriginals)
                     Toggle("Avvio con tasti volume / telecomando", isOn: $settings.volumeStart)
+                    Toggle("Mostra il tasto rosso di avvio", isOn: $settings.showStartButton)
+                    if !settings.showStartButton && !settings.volumeStart {
+                        Text("Il tasto resta visibile finché l'avvio con telecomando/tasti volume è spento, altrimenti non potresti avviare.")
+                            .font(.footnote).foregroundColor(.orange)
+                    }
                     Button("Esporta backup dei temi") {
                         do { backupURL = try settings.exportBackup() }
                         catch { infoMessage = error.localizedDescription }
