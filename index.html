@@ -3,50 +3,58 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Magic Party Booth – I tuoi video</title>
-<meta name="theme-color" content="#000000">
+<title>Magic Party Booth – I video dell'evento</title>
 <style>
-  :root { --gold:#d4af37; --gold2:#f1d77a; --bg:#0b0b0b; --card:#161616; --txt:#f5f1e6; --mut:#a59f8d; }
+  :root { --bg:#0b0b0b; --bg2:#2a2208; --card:#161616; --line:#2c2c2c; --txt:#f5f1e6; --mut:#a59f8d; --acc:#d4af37; --acc2:#f1d77a; --on:#1a1400; }
+  body.t-chiaro { --bg:#fbf8f1; --bg2:#f1e7c8; --card:#ffffff; --line:#e6dcc0; --txt:#201a08; --mut:#7a6f4f; --acc:#b8921f; --acc2:#d4af37; --on:#ffffff; }
+  body.t-festa { --bg:#140a24; --bg2:#3a1466; --card:#22103d; --line:#3d2563; --txt:#fff6ff; --mut:#c9b4e6; --acc:#ff4fa3; --acc2:#ffd23f; --on:#2a0a1f; }
+  body.t-romantico { --bg:#2b1a1f; --bg2:#5a2b3a; --card:#3a232a; --line:#5a3a44; --txt:#fff2f3; --mut:#e0bcc3; --acc:#e8a0ae; --acc2:#f6d6dc; --on:#3a1620; }
   * { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
-  body { margin:0; background:radial-gradient(1200px 600px at 50% -200px,#2a2208 0%,var(--bg) 60%); color:var(--txt);
-         font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif; min-height:100vh;
-         padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom); }
-  header { text-align:center; padding:28px 16px 8px; }
-  header img { width:92px; height:92px; border-radius:50%; border:2px solid var(--gold); box-shadow:0 0 28px rgba(212,175,55,.35); }
-  h1 { font-size:22px; margin:14px 0 2px; letter-spacing:.5px; }
-  .ev { color:var(--gold2); font-size:18px; font-weight:600; }
-  .sub { color:var(--mut); font-size:14px; margin:6px 0 0; }
-  main { max-width:760px; margin:0 auto; padding:16px; }
-  .hero { background:linear-gradient(160deg,#241c06,#141414); border:1px solid #4a3c10; border-radius:20px; padding:14px; margin-bottom:22px; }
-  .hero h2 { margin:2px 0 10px; font-size:16px; color:var(--gold2); }
-  .player { position:relative; width:100%; aspect-ratio:9/16; max-height:70vh; background:#000; border-radius:14px; overflow:hidden; }
+  body { margin:0; background:radial-gradient(1200px 600px at 50% -200px,var(--bg2) 0%,var(--bg) 60%) fixed var(--bg); color:var(--txt);
+         font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif; min-height:100vh; padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom); }
+  header { text-align:center; padding:26px 16px 6px; }
+  header img { width:84px; height:84px; border-radius:50%; border:2px solid var(--acc); box-shadow:0 0 26px rgba(212,175,55,.3); }
+  .brand { color:var(--mut); font-size:13px; letter-spacing:2px; text-transform:uppercase; margin:10px 0 0; }
+  h1 { font-size:26px; margin:6px 0 4px; color:var(--acc2); }
+  .sub { color:var(--txt); font-size:16px; margin:4px 0 0; }
+  .hint { color:var(--mut); font-size:14px; margin:8px auto 0; max-width:420px; line-height:1.45; }
+  main { max-width:900px; margin:0 auto; padding:14px 14px 30px; }
+  .hero { background:var(--card); border:1px solid var(--acc); border-radius:20px; padding:14px; margin:14px 0 24px; }
+  .hero h2 { margin:2px 0 10px; font-size:17px; color:var(--acc2); }
+  .player { position:relative; width:100%; aspect-ratio:9/16; max-height:68vh; background:#000; border-radius:14px; overflow:hidden; }
   .player iframe { position:absolute; inset:0; width:100%; height:100%; border:0; }
-  .btn { display:block; width:100%; text-align:center; text-decoration:none; background:linear-gradient(180deg,var(--gold2),var(--gold));
-         color:#1a1400; font-weight:700; font-size:17px; padding:15px; border-radius:14px; margin-top:12px; border:0; }
-  .btn.sec { background:transparent; color:var(--gold2); border:1px solid #6b5a1c; font-weight:600; }
-  .how { background:#101010; border:1px dashed #4a3c10; border-radius:12px; padding:10px 12px; margin-top:12px; color:var(--mut); font-size:14px; line-height:1.45; }
-  .how b { color:var(--txt); }
+  .btn { display:block; width:100%; text-align:center; text-decoration:none; background:var(--acc); color:var(--on); font-weight:700; font-size:17px;
+         padding:15px; border-radius:14px; margin-top:12px; border:0; cursor:pointer; font-family:inherit; }
+  .btn[disabled] { opacity:.6; }
+  .btn.sec { background:transparent; color:var(--acc2); border:1px solid var(--acc); font-weight:600; }
+  .how { background:rgba(127,127,127,.12); border-radius:12px; padding:10px 12px; margin-top:12px; color:var(--mut); font-size:13.5px; line-height:1.45; }
+  .sect { font-size:18px; color:var(--acc2); margin:6px 0 12px; display:flex; justify-content:space-between; align-items:baseline; }
+  .sect small { color:var(--mut); font-size:13px; }
   .grid { display:grid; grid-template-columns:repeat(2,1fr); gap:10px; }
-  @media (min-width:640px){ .grid { grid-template-columns:repeat(3,1fr); } }
-  .tile { position:relative; background:var(--card); border-radius:14px; overflow:hidden; aspect-ratio:9/16; cursor:pointer; border:1px solid #262626; }
+  @media (min-width:600px){ .grid { grid-template-columns:repeat(3,1fr); } }
+  @media (min-width:900px){ .grid { grid-template-columns:repeat(4,1fr); } }
+  .tile { position:relative; background:var(--card); border-radius:14px; overflow:hidden; border:1px solid var(--line); }
+  .tile .th { position:relative; aspect-ratio:9/16; background:#000; cursor:pointer; }
   .tile img { width:100%; height:100%; object-fit:cover; display:block; }
-  .tile .play { position:absolute; inset:0; display:flex; align-items:center; justify-content:center; font-size:34px; color:#fff; text-shadow:0 2px 10px #000; }
-  .tile .t { position:absolute; left:0; right:0; bottom:0; padding:6px 8px; font-size:12px; background:linear-gradient(transparent,rgba(0,0,0,.8)); color:#ddd; }
+  .tile .play { position:absolute; inset:0; display:flex; align-items:center; justify-content:center; font-size:38px; color:#fff; text-shadow:0 2px 10px #000; }
+  .tile .t { position:absolute; left:0; right:0; bottom:0; padding:6px 8px; font-size:12px; background:linear-gradient(transparent,rgba(0,0,0,.75)); color:#eee; }
+  .tile button { width:100%; border:0; background:var(--acc); color:var(--on); font-weight:700; font-size:14px; padding:10px; cursor:pointer; font-family:inherit; }
   .msg { text-align:center; color:var(--mut); padding:40px 10px; }
-  .modal { position:fixed; inset:0; background:rgba(0,0,0,.92); display:none; z-index:10; overflow:auto; padding:16px; }
+  .modal { position:fixed; inset:0; background:rgba(0,0,0,.94); display:none; z-index:10; overflow:auto; padding:14px; }
   .modal.on { display:block; }
-  .modal .box { max-width:520px; margin:0 auto; }
-  .close { position:sticky; top:0; text-align:right; }
-  .close button { background:#222; color:#fff; border:0; border-radius:20px; padding:8px 16px; font-size:15px; }
-  footer { text-align:center; color:#6f6a5a; font-size:12px; padding:24px 10px 36px; }
+  .modal .box { max-width:480px; margin:0 auto; color:#f5f1e6; }
+  .close { position:sticky; top:0; text-align:right; padding-bottom:8px; }
+  .close button { background:#2a2a2a; color:#fff; border:0; border-radius:20px; padding:9px 18px; font-size:15px; cursor:pointer; }
+  footer { text-align:center; color:var(--mut); font-size:12px; padding:10px 10px 36px; opacity:.8; }
 </style>
 </head>
 <body>
 <header>
   <img src="https://raw.githubusercontent.com/siuxo86/Booth360/main/Sources/Assets.xcassets/AppIcon.appiconset/AppIcon-1024.png" alt="Magic Party Booth">
-  <h1>Magic Party Booth</h1>
-  <div class="ev" id="ev"></div>
-  <p class="sub" id="sub">I video della serata</p>
+  <p class="brand">Magic Party Booth</p>
+  <h1 id="ev">I video dell'evento</h1>
+  <p class="sub" id="sub">Tutti i video della serata</p>
+  <p class="hint">Guarda le anteprime, tocca il tuo video e premi <b>Salva in galleria</b>: lo trovi nelle tue foto, da iPhone, Android o computer.</p>
 </header>
 <main>
   <section id="hero" class="hero" hidden></section>
@@ -60,33 +68,71 @@
 </div></div>
 
 <script>
-// Chiave API di Google (solo lettura dell'elenco dei video). Va incollata qui.
 const API_KEY = "AIzaSyAaLpCwxbaOSPKzytqHpKbUlpMz-nG-E-k";
 
 const q = new URLSearchParams(location.search);
-const FOLDER = q.get("f");
-const MINE = q.get("v");
-const EVENT = q.get("n");
+const FOLDER = q.get("f"), MINE = q.get("v"), EVENT = q.get("n"), THEME = q.get("t"), ACC = q.get("c");
 const $ = id => document.getElementById(id);
-if (EVENT) $("ev").textContent = EVENT;
+if (THEME) document.body.classList.add("t-" + THEME);
+if (ACC && /^[0-9a-fA-F]{6}$/.test(ACC)) document.documentElement.style.setProperty("--acc", "#" + ACC);
+if (EVENT) { $("ev").textContent = EVENT; document.title = EVENT + " – Magic Party Booth"; }
 
-const dl = id => "https://drive.usercontent.google.com/download?id=" + id + "&export=download&confirm=t";
+const media = id => "https://www.googleapis.com/drive/v3/files/" + id + "?alt=media&key=" + API_KEY;
+const direct = id => "https://drive.usercontent.google.com/download?id=" + id + "&export=download&confirm=t";
 const prev = id => "https://drive.google.com/file/d/" + id + "/preview";
-const thumb = id => "https://drive.google.com/thumbnail?id=" + id + "&sz=w400";
+const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
 
-function howTo() {
-  return '<div class="how"><b>Come salvarlo sul telefono</b><br>' +
-    '1. Tocca <b>Salva sul telefono</b> e conferma «Scarica».<br>' +
-    '2. Apri il file dal simbolo ↓ in alto nel browser, poi tocca <b>Condividi</b> e scegli <b>Salva video</b>.<br>' +
-    'Su Android il video va già nella Galleria.</div>';
+const blobs = {};          // id -> Promise<File>
+function prepare(id, name) {
+  if (!blobs[id]) {
+    blobs[id] = fetch(media(id)).then(r => { if (!r.ok) throw new Error("http " + r.status); return r.blob(); })
+      .then(b => new File([b], name || ("video-" + id.slice(0, 6) + ".mp4"), { type: "video/mp4" }));
+    blobs[id].catch(() => { delete blobs[id]; });
+  }
+  return blobs[id];
 }
-function card(id, title) {
+
+function help() {
+  if (isIOS) return '<div class="how"><b>Su iPhone:</b> premi <b>Salva in galleria</b>, poi nel menu che si apre scegli <b>Salva video</b>. Fatto: lo trovi in Foto.</div>';
+  if (/Android/i.test(navigator.userAgent)) return '<div class="how"><b>Su Android:</b> premi <b>Salva in galleria</b> e scegli la Galleria / Foto, oppure il video va nei download.</div>';
+  return '<div class="how"><b>Su computer:</b> premi <b>Salva in galleria</b> e il video viene scaricato nella cartella Download.</div>';
+}
+
+function card(id, name) {
   return '<div class="player"><iframe src="' + prev(id) + '" allow="autoplay; fullscreen" allowfullscreen></iframe></div>' +
-    '<a class="btn" href="' + dl(id) + '">⬇ Salva sul telefono</a>' + howTo();
+    '<button class="btn" id="save-' + id + '" data-id="' + id + '" data-name="' + (name || "") + '" disabled>Preparo il video…</button>' +
+    '<a class="btn sec" href="' + direct(id) + '">Scarica il file</a>' + help();
 }
-function openVideo(id) {
-  $("mbody").innerHTML = card(id);
+
+async function wireSave(id, name) {
+  const btn = document.getElementById("save-" + id);
+  if (!btn) return;
+  let file = null;
+  try { file = await prepare(id, name); } catch (e) { btn.disabled = false; btn.textContent = "Scarica il video"; btn.onclick = () => { location.href = direct(id); }; return; }
+  btn.disabled = false;
+  btn.textContent = "⬇ Salva in galleria";
+  btn.onclick = async () => {
+    try {
+      if (navigator.canShare && navigator.canShare({ files: [file] })) {
+        await navigator.share({ files: [file] });
+        btn.textContent = "✓ Fatto!";
+      } else {
+        const a = document.createElement("a");
+        a.href = URL.createObjectURL(file); a.download = file.name;
+        document.body.appendChild(a); a.click(); a.remove();
+        btn.textContent = "✓ Scaricato";
+      }
+    } catch (e) {
+      if (e && e.name === "AbortError") return;
+      location.href = direct(id);
+    }
+  };
+}
+
+function openVideo(id, name) {
+  $("mbody").innerHTML = card(id, name);
   $("modal").classList.add("on");
+  wireSave(id, name);
 }
 function closeModal() { $("modal").classList.remove("on"); $("mbody").innerHTML = ""; }
 
@@ -96,7 +142,7 @@ async function load() {
   try {
     const url = "https://www.googleapis.com/drive/v3/files?q=" +
       encodeURIComponent("'" + FOLDER + "' in parents and trashed=false and mimeType contains 'video/'") +
-      "&orderBy=createdTime desc&pageSize=200&fields=files(id,name,createdTime)&key=" + API_KEY;
+      "&orderBy=createdTime desc&pageSize=300&fields=files(id,name,createdTime,thumbnailLink)&key=" + API_KEY;
     const r = await fetch(url);
     const j = await r.json();
     if (!r.ok) throw new Error((j.error && j.error.message) || "errore");
@@ -104,17 +150,21 @@ async function load() {
     const sig = files.map(f => f.id).join();
     if (sig === shown) return;
     shown = sig;
-    if (MINE && files.some(f => f.id === MINE)) {
+    const mine = MINE && files.find(f => f.id === MINE);
+    if (mine) {
       $("hero").hidden = false;
-      $("hero").innerHTML = '<h2>🎬 Il tuo video</h2>' + card(MINE);
+      $("hero").innerHTML = '<h2>🎬 Il tuo video</h2>' + card(mine.id, mine.name);
+      wireSave(mine.id, mine.name);
     }
-    $("sub").textContent = files.length + (files.length === 1 ? " video della serata" : " video della serata");
+    $("sub").textContent = files.length === 1 ? "1 video della serata" : files.length + " video della serata";
     if (!files.length) { $("list").innerHTML = '<div class="msg">Nessun video ancora. Torna tra poco!</div>'; return; }
-    $("list").innerHTML = '<h2 style="font-size:16px;color:var(--gold2);margin:0 0 10px">Tutti i video</h2><div class="grid">' +
+    $("list").innerHTML = '<div class="sect">Tutti i video <small>tocca per guardare</small></div><div class="grid">' +
       files.map(f => {
-        const t = new Date(f.createdTime).toLocaleTimeString("it-IT", {hour:"2-digit", minute:"2-digit"});
-        return '<div class="tile" onclick="openVideo(\'' + f.id + '\')"><img loading="lazy" src="' + thumb(f.id) + '" alt="">' +
-               '<div class="play">▶</div><div class="t">' + t + '</div></div>';
+        const t = new Date(f.createdTime).toLocaleTimeString("it-IT", { hour: "2-digit", minute: "2-digit" });
+        const th = f.thumbnailLink ? f.thumbnailLink.replace(/=s\d+$/, "=s400") : "https://drive.google.com/thumbnail?id=" + f.id + "&sz=w400";
+        return '<div class="tile"><div class="th" onclick="openVideo(\'' + f.id + '\',\'' + (f.name || "").replace(/'/g, "") + '\')">' +
+               '<img loading="lazy" src="' + th + '" alt=""><div class="play">▶</div><div class="t">' + t + '</div></div>' +
+               '<button onclick="openVideo(\'' + f.id + '\',\'' + (f.name || "").replace(/'/g, "") + '\')">⬇ Salva</button></div>';
       }).join("") + '</div>';
   } catch (e) {
     $("list").innerHTML = '<div class="msg">Non riesco a caricare i video (' + e.message + ').<br>Riprova tra un attimo.</div>';
