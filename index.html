@@ -50,6 +50,12 @@
   .ld { padding:46px 16px; text-align:center; color:#f5f1e6; background:#111; border-radius:12px; font-size:15px; line-height:1.5; }
   .player .ld { position:absolute; inset:0; padding:0 16px; display:flex; flex-direction:column; justify-content:center; }
   .pp { position:absolute; inset:0; display:flex; align-items:center; justify-content:center; font-size:56px; color:#fff; text-shadow:0 2px 12px #000; pointer-events:none; }
+  .note { margin:10px 0 0; border-radius:12px; font-size:15px; line-height:1.4; }
+  .note.ok { padding:12px 14px; background:rgba(60,170,90,.16); border:1px solid rgba(90,200,120,.6); color:#e9f8ee; }
+  .note.busy { padding:12px 14px; background:rgba(212,175,55,.1); border:1px solid rgba(212,175,55,.45); color:#f5f1e6; }
+  .bar { height:6px; background:#2a2a2a; border-radius:4px; overflow:hidden; margin-bottom:8px; }
+  .bar i { display:block; height:100%; width:40%; background:var(--acc); border-radius:4px; animation:slide 1.1s ease-in-out infinite; }
+  @keyframes slide { 0%{margin-left:-40%} 100%{margin-left:100%} }
   .ld small { color:var(--mut); }
   footer { text-align:center; color:var(--mut); font-size:12px; padding:10px 10px 36px; opacity:.8; }
 </style>
@@ -123,7 +129,7 @@ function help() {
 
 function card(id, name) {
   return '<div class="player" id="pl-' + id + '"><div class="ld">⏳ Sto caricando il video… <b id="pct-' + id + '">0%</b><br><small>pochi secondi, poi parte da solo</small></div></div>' +
-    '<button class="btn" id="save-' + id + '" data-id="' + id + '" data-name="' + (name || "") + '" disabled>Preparo il video…</button>' + help();
+    '<button class="btn" id="save-' + id + '" data-id="' + id + '" data-name="' + (name || "") + '" disabled>Preparo il video…</button><div class="note" id="note-' + id + '"></div>' + help();
 }
 function frameHtml(id) {
   return '<video muted playsinline preload="metadata" src="' + media(id) + '#t=0.4" style="width:100%;height:100%;object-fit:cover;display:block;pointer-events:none"></video>';
@@ -155,21 +161,34 @@ async function wireSave(id, name) {
   btn.disabled = false;
   btn.textContent = "⬇ Salva in galleria";
   btn.onclick = async () => {
+    const note = document.getElementById("note-" + id);
+    const say = (cls, html) => { if (note) { note.className = "note " + cls; note.innerHTML = html; } };
+    btn.disabled = true;
+    say("busy", '<div class="bar"><i></i></div>Sto salvando il video…');
     try {
       if (navigator.canShare && navigator.canShare({ files: [file] })) {
         await navigator.share({ files: [file] });
-        btn.textContent = "✓ Fatto!";
+        btn.textContent = "✓ Salvato";
+        say("ok", "✅ <b>Fatto!</b> " + whereSaved());
       } else {
         const a = document.createElement("a");
         a.href = URL.createObjectURL(file); a.download = file.name;
         document.body.appendChild(a); a.click(); a.remove();
-        btn.textContent = "✓ Scaricato";
+        btn.textContent = "✓ Salvato";
+        say("ok", "✅ <b>Fatto!</b> " + whereSaved());
       }
     } catch (e) {
-      if (e && e.name === "AbortError") return;
-      location.href = direct(id);
+      if (e && e.name === "AbortError") { say("", ""); }
+      else { say("", ""); location.href = direct(id); }
     }
+    btn.disabled = false;
   };
+}
+
+function whereSaved() {
+  if (isIOS) return "Il tuo video è nell'app <b>Foto</b> del tuo iPhone, tra le ultime foto e video. Se non lo vedi, nel menu che si è aperto scegli <b>Salva video</b>.";
+  if (/Android/i.test(navigator.userAgent)) return "Il tuo video è nella <b>Galleria</b> (o in <b>Foto</b>) del tuo telefono. Se non lo trovi, guarda nella cartella <b>Download</b>.";
+  return "Il tuo video è nella cartella <b>Download</b> del computer.";
 }
 
 function openVideo(id, name) {
