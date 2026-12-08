@@ -208,6 +208,38 @@ enum GoogleDrive {
         return id
     }
 
+    /// Apre una sessione di caricamento riprendibile: il file vero e proprio viene poi inviato in background dal sistema.
+    static func startResumable(file: URL, clientID: String, secret: String,
+                               event: String) async throws -> (url: URL, folder: String) {
+        let token = try await accessToken(clientID: clientID, secret: secret)
+        var folder = UserDefaults.standard.string(forKey: folderKey(event))
+        if folder == nil { folder = try await createFolder(token: token, event: event) }
+        for _ in 0..<2 {
+            if let u = try await startSession(file, token: token, folder: folder!) { return (u, folder!) }
+            folder = try await createFolder(token: token, event: event)   // cartella cancellata: la ricreo
+        }
+        throw ProcessError.exportFailed("impossibile avviare il caricamento")
+    }
+
+    private static func startSession(_ file: URL, token: String, folder: String) async throws -> URL? {
+        let size = (try? FileManager.default.attributesOfItem(atPath: file.path)[.size] as? UInt64) ?? 0
+        var start = URLRequest(url: URL(string: "https://www.googleapis.com/upload/drive/v3/files?uploadType=resumable")!)
+        start.httpMethod = "POST"
+        start.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        start.setValue("application/json; charset=UTF-8", forHTTPHeaderField: "Content-Type")
+        start.setValue("video/mp4", forHTTPHeaderField: "X-Upload-Content-Type")
+        start.setValue(String(size), forHTTPHeaderField: "X-Upload-Content-Length")
+        start.httpBody = try JSONSerialization.data(withJSONObject: ["name": file.lastPathComponent, "parents": [folder]])
+        let (d1, r1) = try await URLSession.shared.data(for: start)
+        guard let h1 = r1 as? HTTPURLResponse else { throw ProcessError.exportFailed("nessuna risposta da Google") }
+        if h1.statusCode == 404 { return nil }
+        guard h1.statusCode == 200, let loc = h1.value(forHTTPHeaderField: "Location"),
+              let upURL = URL(string: loc) else {
+            throw ProcessError.exportFailed(message(json(d1)))
+        }
+        return upURL
+    }
+
     /// Eventi già creati (nome, id cartella), per riaprirne il QR quando serve
     static func knownEvents() -> [(name: String, folder: String)] {
         let prefix = "gd.folder."

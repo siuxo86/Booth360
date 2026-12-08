@@ -66,6 +66,9 @@ final class UploadQueue: ObservableObject {
                 if self.online { self.kick() }
             }
         }
+        BackgroundUploader.shared.setHandler { [weak self] r in
+            Task { @MainActor in self?.backgroundFinished(r) }
+        }
         monitor.start(queue: DispatchQueue(label: "upload.monitor"))
         timer = Timer.scheduledTimer(withTimeInterval: 30, repeats: true) { [weak self] _ in
             Task { @MainActor in self?.kick() }
@@ -93,22 +96,89 @@ final class UploadQueue: ObservableObject {
         }
     }
 
+    // Stato dei file già consegnati al sistema per l'invio in background
+    private static let stateKey = "outbox.state"
+    private func state() -> [String: [String: String]] {
+        UserDefaults.standard.dictionary(forKey: Self.stateKey) as? [String: [String: String]] ?? [:]
+    }
+    private func setState(_ s: [String: [String: String]]) {
+        UserDefaults.standard.set(s, forKey: Self.stateKey)
+    }
+
+    private func backgroundFinished(_ r: BackgroundUploader.Result) {
+        var st = state()
+        let info = st[r.name]
+        st.removeValue(forKey: r.name)
+        setState(st)
+        if let id = r.fileID, let info {
+            let folder = info["folder"] ?? ""
+            let event = info["event"] ?? ""
+            links[r.name] = info["gallery"] == "1"
+                ? Gallery.link(folder: folder, event: event, video: id)
+                : "https://drive.google.com/file/d/\(id)/view"
+            lastError = nil
+            try? FileManager.default.removeItem(at: Self.dir.appendingPathComponent(r.name))
+        } else if let id = r.fileID {
+            // esito arrivato senza informazioni salvate: il video è comunque online
+            _ = id
+            try? FileManager.default.removeItem(at: Self.dir.appendingPathComponent(r.name))
+        } else {
+            lastError = r.error
+        }
+        pending = files().count
+        kick()
+    }
+
     private func drain() async {
+        let active = await BackgroundUploader.shared.activeNames()
+        var st = state()
+        // pulizia: stato senza un invio attivo -> riparte da capo
+        for (name, _) in st where !active.contains(name) {
+            st.removeValue(forKey: name)
+        }
+        setState(st)
         for f in files() {
-            guard let cfg = configProvider?() else {
-                lastError = "Caricamento online non attivo o non configurato"
-                return
+            if cfgProvider()?.provider == .drive {
+                if st[f.lastPathComponent] != nil || active.contains(f.lastPathComponent) { continue }   // già in mano al sistema
+                guard let cfg = configProvider?() else { lastError = "Caricamento online non attivo o non configurato"; return }
+                guard GoogleDrive.isLinked, !cfg.clientID.isEmpty else {
+                    lastError = "Google Drive non collegato"
+                    return
+                }
+                do {
+                    let s = try await GoogleDrive.startResumable(file: f, clientID: cfg.clientID,
+                                                                 secret: cfg.secret, event: cfg.event)
+                    st[f.lastPathComponent] = ["folder": s.folder, "event": cfg.event,
+                                               "gallery": cfg.useGallery ? "1" : "0"]
+                    setState(st)
+                    BackgroundUploader.shared.start(file: f, to: s.url)
+                    lastError = nil
+                } catch {
+                    lastError = error.localizedDescription
+                    return
+                }
+                continue
             }
-            do {
-                let link = try await upload(f, cfg)
-                links[f.lastPathComponent] = link
-                lastError = nil
-                try? FileManager.default.removeItem(at: f)
-                pending = files().count
-            } catch {
-                lastError = error.localizedDescription
-                return   // riprova al prossimo giro (timer o ritorno della rete)
-            }
+            await legacyUpload(f)
+            if lastError != nil { return }
+        }
+    }
+
+    private func cfgProvider() -> UploadConfig? { configProvider?() }
+
+    private func legacyUpload(_ f: URL) async {
+        guard let cfg = configProvider?() else {
+            lastError = "Caricamento online non attivo o non configurato"
+            return
+        }
+        do {
+            let link = try await upload(f, cfg)
+            links[f.lastPathComponent] = link
+            lastError = nil
+            try? FileManager.default.removeItem(at: f)
+            pending = files().count
+        } catch {
+            lastError = error.localizedDescription   // riprova al prossimo giro (timer o ritorno della rete)
         }
     }
 
@@ -251,5 +321,100 @@ struct SavedEventQR: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Fine") { dismiss() } } }
         }
+    }
+}
+
+
+/// Invio in background gestito dal sistema: continua anche con l'app chiusa (non con l'app "forzata a chiudere" dal selettore app)
+final class BackgroundUploader: NSObject, URLSessionDataDelegate {
+    static let shared = BackgroundUploader()
+    static let identifier = "com.booth360.upload"
+
+    typealias Result = (name: String, fileID: String?, error: String?)
+
+    private var session: URLSession!
+    private let lock = DispatchQueue(label: "bgupload.lock")
+    private var buffers: [Int: Data] = [:]
+    private var waiting: [Result] = []
+    private var handler: ((Result) -> Void)?
+    var completionHandler: (() -> Void)?
+
+    override init() {
+        super.init()
+        let cfg = URLSessionConfiguration.background(withIdentifier: Self.identifier)
+        cfg.isDiscretionary = false
+        cfg.sessionSendsLaunchEvents = true
+        cfg.waitsForConnectivity = true
+        session = URLSession(configuration: cfg, delegate: self, delegateQueue: nil)
+    }
+
+    /// Imposta chi riceve gli esiti; quelli arrivati prima vengono consegnati subito
+    func setHandler(_ h: @escaping (Result) -> Void) {
+        lock.sync {
+            handler = h
+            let early = waiting
+            waiting = []
+            for r in early { h(r) }
+        }
+    }
+
+    func start(file: URL, to url: URL) {
+        var req = URLRequest(url: url)
+        req.httpMethod = "PUT"
+        req.setValue("video/mp4", forHTTPHeaderField: "Content-Type")
+        let task = session.uploadTask(with: req, fromFile: file)
+        task.taskDescription = file.lastPathComponent
+        task.resume()
+    }
+
+    /// Nomi dei file che il sistema sta ancora inviando
+    func activeNames() async -> Set<String> {
+        await withCheckedContinuation { cont in
+            session.getAllTasks { tasks in
+                cont.resume(returning: Set(tasks.compactMap { $0.taskDescription }))
+            }
+        }
+    }
+
+    private func deliver(_ r: Result) {
+        lock.sync {
+            if let handler { handler(r) } else { waiting.append(r) }
+        }
+    }
+
+    func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive data: Data) {
+        lock.sync { buffers[dataTask.taskIdentifier, default: Data()].append(data) }
+    }
+
+    func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
+        let name = task.taskDescription ?? ""
+        let data = lock.sync { buffers.removeValue(forKey: task.taskIdentifier) } ?? Data()
+        if let error {
+            if (error as NSError).code == NSURLErrorCancelled { return }
+            deliver((name, nil, error.localizedDescription))
+            return
+        }
+        let code = (task.response as? HTTPURLResponse)?.statusCode ?? 0
+        let id = (try? JSONSerialization.jsonObject(with: data) as? [String: Any])?["id"] as? String
+        if (200..<300).contains(code), let id {
+            deliver((name, id, nil))
+        } else {
+            deliver((name, nil, "Google ha risposto \(code)"))
+        }
+    }
+
+    func urlSessionDidFinishEvents(forBackgroundURLSession session: URLSession) {
+        DispatchQueue.main.async {
+            self.completionHandler?()
+            self.completionHandler = nil
+        }
+    }
+}
+
+final class AppDelegate: NSObject, UIApplicationDelegate {
+    func application(_ application: UIApplication,
+                     handleEventsForBackgroundURLSession identifier: String,
+                     completionHandler: @escaping () -> Void) {
+        BackgroundUploader.shared.completionHandler = completionHandler
     }
 }
