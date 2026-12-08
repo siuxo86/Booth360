@@ -148,7 +148,7 @@ final class BoothSettings: ObservableObject {
     @Published var s3PublicBase: String { didSet { ud.set(s3PublicBase, forKey: "s3PublicBase") } }
     @Published var volumeStart: Bool { didSet { ud.set(volumeStart, forKey: "volumeStart") } }
     @Published var showStartButton: Bool { didSet { ud.set(showStartButton, forKey: "showStartButton") } }
-    @Published var keepOriginals: Bool { didSet { ud.set(keepOriginals, forKey: "keepOriginals") } }
+    @Published var keepOriginals: Bool { didSet { ud.set(keepOriginals, forKey: "keepOriginals2") } }
     @Published var themes: [Theme] { didSet { saveThemes() } }
     @Published var selectedID: UUID? { didSet { ud.set(selectedID?.uuidString, forKey: "selectedTheme") } }
 
@@ -201,7 +201,7 @@ final class BoothSettings: ObservableObject {
         s3PublicBase = ud.string(forKey: "s3PublicBase") ?? ""
         volumeStart = ud.object(forKey: "volumeStart") as? Bool ?? false
         showStartButton = ud.object(forKey: "showStartButton") as? Bool ?? true
-        keepOriginals = ud.object(forKey: "keepOriginals") as? Bool ?? false
+        keepOriginals = ud.object(forKey: "keepOriginals2") as? Bool ?? false
 
         var loaded: [Theme] = []
         if let data = ud.data(forKey: "themes"),
