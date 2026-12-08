@@ -65,7 +65,6 @@
   <img src="logo.jpg" alt="Magic Party Booth">
   <h1 id="ev">I video dell'evento</h1>
   <p class="sub" id="sub">Tutti i video della serata</p>
-  <p class="hint">Guarda le anteprime, tocca il tuo video e premi <b>Salva in galleria</b>: lo trovi nelle tue foto, da iPhone, Android o computer.</p>
   <p class="wait">⏳ <b>Il tuo video non c'è ancora?</b> Tranquillo: ci vogliono un paio di minuti per prepararlo e caricarlo. Aspetta un attimo, la pagina si aggiorna da sola.</p>
 </header>
 <main>
@@ -87,7 +86,7 @@ const FOLDER = q.get("f"), MINE = q.get("v"), EVENT = q.get("n"), THEME = q.get(
 const $ = id => document.getElementById(id);
 if (THEME) document.body.classList.add("t-" + THEME);
 if (ACC && /^[0-9a-fA-F]{6}$/.test(ACC)) document.documentElement.style.setProperty("--acc", "#" + ACC);
-if (EVENT) { $("ev").textContent = EVENT; document.title = EVENT + " – Magic Party Booth"; }
+if (EVENT) { const evn = EVENT.replace(/(\d{1,2})-(\d{1,2})-(\d{4})/g, "$1/$2/$3"); $("ev").textContent = evn; document.title = evn + " – Magic Party Booth"; }
 
 const media = id => "https://www.googleapis.com/download/drive/v3/files/" + id + "?alt=media&key=" + API_KEY;
 const direct = id => "https://drive.usercontent.google.com/download?id=" + id + "&export=download&confirm=t";
