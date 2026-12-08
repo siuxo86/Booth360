@@ -136,12 +136,12 @@ function openVideo(id, name) {
 }
 function closeModal() { $("modal").classList.remove("on"); $("mbody").innerHTML = ""; }
 
-let shown = "";
+let shown = null;
 async function load() {
   if (!FOLDER) { $("list").innerHTML = '<div class="msg">Link non valido. Scansiona di nuovo il QR code.</div>'; return; }
   try {
     const url = "https://www.googleapis.com/drive/v3/files?q=" +
-      encodeURIComponent("'" + FOLDER + "' in parents and trashed=false and mimeType contains 'video/'") +
+      encodeURIComponent("'" + FOLDER + "' in parents and trashed=false and mimeType != 'application/vnd.google-apps.folder'") +
       "&orderBy=createdTime desc&pageSize=300&fields=files(id,name,createdTime,thumbnailLink)&key=" + API_KEY;
     const r = await fetch(url);
     const j = await r.json();
@@ -157,7 +157,15 @@ async function load() {
       wireSave(mine.id, mine.name);
     }
     $("sub").textContent = files.length === 1 ? "1 video della serata" : files.length + " video della serata";
-    if (!files.length) { $("list").innerHTML = '<div class="msg">Nessun video ancora. Torna tra poco!</div>'; return; }
+    if (!files.length) {
+      let why = "Nessun video ancora. Torna tra poco!";
+      try {
+        const m = await fetch("https://www.googleapis.com/drive/v3/files/" + FOLDER + "?fields=id,name&key=" + API_KEY);
+        if (!m.ok) why = "Non riesco ad aprire la cartella dell'evento (codice " + m.status + "). Chiedi il link giusto a chi organizza.";
+      } catch (e) {}
+      $("list").innerHTML = '<div class="msg">' + why + '</div>';
+      return;
+    }
     $("list").innerHTML = '<div class="sect">Tutti i video <small>tocca per guardare</small></div><div class="grid">' +
       files.map(f => {
         const t = new Date(f.createdTime).toLocaleTimeString("it-IT", { hour: "2-digit", minute: "2-digit" });
