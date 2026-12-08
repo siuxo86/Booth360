@@ -94,6 +94,15 @@ struct SettingsView: View {
     var body: some View {
         NavigationStack {
             Form {
+                Section {
+                    TextField("Nome dell'evento (es. Matrimonio Rossi)", text: $settings.eventName)
+                        .font(.headline)
+                } header: {
+                    Text("Evento di stasera")
+                } footer: {
+                    Text("Compare nel nome dei video, nella cartella online e nella pagina degli ospiti.")
+                }
+
                 Section("Tema evento") {
                     Picker("Tema", selection: themeBinding) {
                         ForEach(settings.themes) { Text($0.name).tag($0.id) }
@@ -190,7 +199,6 @@ struct SettingsView: View {
 
                 Section {
                     Toggle("Carica i video su cloud", isOn: $settings.cloudEnabled)
-                    TextField("Nome dell'evento (es. Matrimonio Rossi)", text: $settings.eventName)
                     Toggle("Galleria web con QR unico", isOn: $settings.useGallery)
                     Picker("Tema della galleria", selection: $settings.galleryTheme) {
                         Text("Nero e oro").tag("nero")
