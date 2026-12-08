@@ -120,6 +120,7 @@ final class BoothSettings: ObservableObject {
     @Published var cloudProvider: CloudProvider { didSet { ud.set(cloudProvider.rawValue, forKey: "cloudProvider") } }
     @Published var showAlerts: Bool { didSet { ud.set(showAlerts, forKey: "showAlerts") } }
     @Published var endStyle: EndStyle { didSet { ud.set(endStyle.rawValue, forKey: "endStyle") } }
+    @Published var galleryTheme: String { didSet { ud.set(galleryTheme, forKey: "galleryTheme") } }
     @Published var endSound: Bool { didSet { ud.set(endSound, forKey: "endSound") } }
     @Published var startAlert: String { didSet { ud.set(startAlert, forKey: "startAlert") } }
     @Published var endAlert: String { didSet { ud.set(endAlert, forKey: "endAlert") } }
@@ -163,6 +164,7 @@ final class BoothSettings: ObservableObject {
         cloudProvider = CloudProvider(rawValue: ud.string(forKey: "cloudProvider") ?? "") ?? .drive
         showAlerts = ud.object(forKey: "showAlerts") as? Bool ?? true
         endStyle = EndStyle(rawValue: ud.string(forKey: "endStyle") ?? "") ?? .nero
+        galleryTheme = ud.string(forKey: "galleryTheme") ?? "nero"
         endSound = ud.object(forKey: "endSound") as? Bool ?? true
         startAlert = ud.string(forKey: "startAlert") ?? "Preparati! Si parte"
         endAlert = ud.string(forKey: "endAlert") ?? "Fine! Puoi scendere 🎉"

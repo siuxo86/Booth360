@@ -19,6 +19,9 @@ enum Gallery {
         var items = [URLQueryItem(name: "f", value: folder)]
         if let video { items.append(URLQueryItem(name: "v", value: video)) }
         if !event.isEmpty { items.append(URLQueryItem(name: "n", value: event)) }
+        if let t = UserDefaults.standard.string(forKey: "galleryTheme"), t != "nero" {
+            items.append(URLQueryItem(name: "t", value: t))
+        }
         c.queryItems = items
         return c.url!.absoluteString
     }

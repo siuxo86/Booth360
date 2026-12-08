@@ -192,6 +192,12 @@ struct SettingsView: View {
                     Toggle("Carica i video su cloud", isOn: $settings.cloudEnabled)
                     TextField("Nome dell'evento (es. Matrimonio Rossi)", text: $settings.eventName)
                     Toggle("Galleria web con QR unico", isOn: $settings.useGallery)
+                    Picker("Tema della galleria", selection: $settings.galleryTheme) {
+                        Text("Nero e oro").tag("nero")
+                        Text("Chiaro ed elegante").tag("chiaro")
+                        Text("Festa (viola e rosa)").tag("festa")
+                        Text("Romantico (rosa cipria)").tag("romantico")
+                    }
                     Button("Mostra il QR dell'evento") { showEventQR = true }
                         .disabled(!GoogleDrive.isLinked || settings.cloudProvider != .drive)
                     NavigationLink("Eventi creati (rivedi i QR)") { EventListView() }
