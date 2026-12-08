@@ -498,9 +498,24 @@ extension VideoProcessor {
         let total = Double(Int64((duration.seconds * Double(timescale)).rounded()))
         func tick(_ fraction: Double) -> Int64 { Int64((total * fraction).rounded()) }
 
-        let steps = 4.0
-        func down() -> [Double] { (0..<4).map { 1 + (peak - 1) * (1 - (Double($0) + 0.5) / steps) } }
-        func up() -> [Double] { (0..<4).map { 1 + (peak - 1) * (Double($0) + 0.5) / steps } }
+        let steps: Double = 4.0
+        let span: Double = peak - 1.0
+        func down() -> [Double] {
+            var r: [Double] = []
+            for j in 0..<4 {
+                let x: Double = (Double(j) + 0.5) / steps
+                r.append(1.0 + span * (1.0 - x))
+            }
+            return r
+        }
+        func up() -> [Double] {
+            var r: [Double] = []
+            for j in 0..<4 {
+                let x: Double = (Double(j) + 0.5) / steps
+                r.append(1.0 + span * x)
+            }
+            return r
+        }
 
         // Confini (in frazioni del video originale) e fattore di rallentamento di ogni tratto
         var fractions: [Double]
@@ -508,13 +523,17 @@ extension VideoProcessor {
         switch style {
         case .slowStart:
             fractions = [0, 0.30, 0.3375, 0.375, 0.4125, 0.45]
-            factors = [peak] + down()
+            factors = [peak]
+            factors.append(contentsOf: down())
         case .slowEnd:
             fractions = [0.55, 0.5875, 0.625, 0.6625, 0.70, 1.0]
-            factors = up() + [peak]
+            factors = up()
+            factors.append(peak)
         default:
             fractions = [0.20, 0.2375, 0.275, 0.3125, 0.35, 0.65, 0.6875, 0.725, 0.7625, 0.80]
-            factors = up() + [peak] + down()
+            factors = up()
+            factors.append(peak)
+            factors.append(contentsOf: down())
         }
 
         // Dal fondo verso l'inizio, così i tratti precedenti restano al loro posto
