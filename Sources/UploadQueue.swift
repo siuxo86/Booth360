@@ -80,11 +80,35 @@ final class UploadQueue: ObservableObject {
         kick()
     }
 
+    private var origin: [String: String] = [:]   // nome nuovo -> nome originale del file
+
+    private func setLink(_ name: String, _ link: String) {
+        links[name] = link
+        if let o = origin[name] { links[o] = link }
+    }
+
+    private static func niceName(event: String) -> String {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "it_IT")
+        f.dateFormat = "yyyy-MM-dd HH.mm.ss"
+        let bad = CharacterSet(charactersIn: "/\\:*?\"<>|")
+        var ev = event.components(separatedBy: bad).joined(separator: " ").trimmingCharacters(in: .whitespaces)
+        if ev.isEmpty { ev = "Booth" }
+        return "\(ev) - \(f.string(from: Date()))"
+    }
+
     func add(_ file: URL) {
-        let dest = Self.dir.appendingPathComponent(file.lastPathComponent)
-        if !FileManager.default.fileExists(atPath: dest.path) {
-            try? FileManager.default.copyItem(at: file, to: dest)
+        let name = file.lastPathComponent
+        let event = (configProvider?()?.event ?? "")
+        var base = Self.niceName(event: event)
+        var dest = Self.dir.appendingPathComponent(base + ".mp4")
+        var n = 2
+        while FileManager.default.fileExists(atPath: dest.path) {
+            base = Self.niceName(event: event) + " (\(n))"; n += 1
+            dest = Self.dir.appendingPathComponent(base + ".mp4")
         }
+        origin[dest.lastPathComponent] = name
+        try? FileManager.default.copyItem(at: file, to: dest)
         pending = files().count
         kick()
     }
@@ -116,9 +140,9 @@ final class UploadQueue: ObservableObject {
         if let id = r.fileID, let info {
             let folder = info["folder"] ?? ""
             let event = info["event"] ?? ""
-            links[r.name] = info["gallery"] == "1"
+            setLink(r.name, info["gallery"] == "1"
                 ? Gallery.link(folder: folder, event: event, video: id)
-                : "https://drive.google.com/file/d/\(id)/view"
+                : "https://drive.google.com/file/d/\(id)/view")
             lastError = nil
             try? FileManager.default.removeItem(at: Self.dir.appendingPathComponent(r.name))
         } else if let id = r.fileID {
@@ -176,7 +200,7 @@ final class UploadQueue: ObservableObject {
         }
         do {
             let link = try await upload(f, cfg)
-            links[f.lastPathComponent] = link
+            setLink(f.lastPathComponent, link)
             lastError = nil
             try? FileManager.default.removeItem(at: f)
             pending = files().count

@@ -268,9 +268,7 @@ enum GoogleDrive {
 
     static func upload(file: URL, clientID: String, secret: String, event: String = "") async throws -> Uploaded {
         let token = try await accessToken(clientID: clientID, secret: secret)
-        let f = DateFormatter()
-        f.dateFormat = "yyyyMMdd-HHmmss"
-        let name = "Booth-\(f.string(from: Date())).mp4"
+        let name = file.lastPathComponent
 
         var folder = UserDefaults.standard.string(forKey: folderKey(event))
         if folder == nil { folder = try await createFolder(token: token, event: event) }
