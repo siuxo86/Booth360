@@ -234,21 +234,13 @@ struct ContentView: View {
 
         case .recording:
             VStack {
-                VStack(spacing: 10) {
-                    HStack(spacing: 14) {
-                        Circle().fill(Color.red).frame(width: 26, height: 26)
-                        Text("REC").font(.system(size: 34, weight: .heavy))
-                        Text("\(remaining)")
-                            .font(.system(size: 84, weight: .heavy).monospacedDigit())
-                        Text("s").font(.system(size: 34, weight: .bold))
-                    }
-                    ProgressView(value: Double(max(0, settings.recordSeconds - remaining)),
-                                 total: Double(max(1, settings.recordSeconds)))
-                        .tint(.red).scaleEffect(x: 1, y: 2.2).frame(width: 260)
+                HStack(spacing: 8) {
+                    Circle().fill(Color.red).frame(width: 12, height: 12)
+                    Text("REC  \(remaining) s").font(.headline.monospacedDigit())
                 }
-                .padding(.horizontal, 28).padding(.vertical, 16)
-                .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 28))
-                .padding(.top, 30)
+                .padding(.horizontal, 16).padding(.vertical, 8)
+                .background(.ultraThinMaterial, in: Capsule())
+                .padding(.top, 20)
                 Spacer()
                 cancelButton
             }
