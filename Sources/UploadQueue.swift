@@ -1,6 +1,7 @@
 import Foundation
 import Network
 import SwiftUI
+import UIKit
 
 struct UploadConfig {
     var provider: CloudProvider
@@ -228,6 +229,7 @@ final class UploadQueue: ObservableObject {
 
 /// QR unico dell'evento: crea (se serve) la cartella su Drive e mostra il link della galleria.
 struct EventQRView: View {
+    @State private var copied = false
     @ObservedObject var settings: BoothSettings
     @Environment(\.dismiss) private var dismiss
     @State private var link: String?
@@ -254,8 +256,15 @@ struct EventQRView: View {
                             Label("Condividi il QR (stampa, AirDrop, WhatsApp)", systemImage: "square.and.arrow.up")
                         }
                         .buttonStyle(.borderedProminent)
+                        Button {
+                            UIPasteboard.general.string = link
+                            copied = true
+                        } label: {
+                            Label(copied ? "Link copiato ✓" : "Copia il link", systemImage: "doc.on.doc")
+                        }
+                        .buttonStyle(.bordered)
                         ShareLink(item: link) {
-                            Label("Condividi il link", systemImage: "link")
+                            Label("Invia il link (WhatsApp…)", systemImage: "link")
                         }
                         .buttonStyle(.bordered)
                     } else if loading {
