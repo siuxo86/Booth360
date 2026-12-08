@@ -352,6 +352,11 @@ struct SettingsView: View {
                 }
 
                 Section {
+                    Toggle("Playlist da ballo integrata (a caso)", isOn: $settings.useBuiltInMusic)
+                    if settings.useBuiltInMusic {
+                        Text("\(BoothSettings.builtInTracks.count) brani da ballo già dentro l'app, già tagliati sulle parti più ritmiche. Ogni video ne usa uno diverso, a caso.")
+                            .font(.footnote).foregroundColor(.secondary)
+                    }
                     ForEach(settings.current.musicFiles, id: \.self) { Text($0) }
                         .onDelete { offsets in
                             let names = offsets.map { settings.current.musicFiles[$0] }
@@ -369,7 +374,7 @@ struct SettingsView: View {
                 } header: {
                     Text("Musica del tema")
                 } footer: {
-                    Text("I brani si alternano uno dopo l'altro: un brano diverso a ogni video. Scorri a sinistra su un brano per toglierlo.")
+                    Text("Con la playlist integrata i tuoi brani si mescolano a quelli già nell'app, a caso; spenta, i tuoi brani si alternano uno dopo l'altro. Scorri a sinistra su un brano per toglierlo. Brani integrati da Pixabay (licenza Pixabay: uso libero, anche commerciale, senza citare l'autore).")
                 }
             }
             .navigationTitle("Impostazioni")

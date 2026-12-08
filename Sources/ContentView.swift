@@ -334,7 +334,9 @@ struct ContentView: View {
             o.outroLogo = true
         }
         o.musicURL = settings.nextMusicURL()
-        o.musicStart = Double(settings.musicStart)
+        // i brani integrati sono già tagliati sulla parte ritmica: l'«inizio musica» vale solo per i tuoi brani
+        let builtIn = o.musicURL.map { $0.path.hasPrefix(Bundle.main.bundlePath) } ?? false
+        o.musicStart = builtIn ? 0 : Double(settings.musicStart)
         return o
     }
 

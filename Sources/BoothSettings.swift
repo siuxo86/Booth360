@@ -148,6 +148,7 @@ final class BoothSettings: ObservableObject {
     @Published var s3PublicBase: String { didSet { ud.set(s3PublicBase, forKey: "s3PublicBase") } }
     @Published var volumeStart: Bool { didSet { ud.set(volumeStart, forKey: "volumeStart") } }
     @Published var showStartButton: Bool { didSet { ud.set(showStartButton, forKey: "showStartButton") } }
+    @Published var useBuiltInMusic: Bool { didSet { ud.set(useBuiltInMusic, forKey: "useBuiltInMusic") } }
     @Published var keepOriginals: Bool { didSet { ud.set(keepOriginals, forKey: "keepOriginals2") } }
     @Published var themes: [Theme] { didSet { saveThemes() } }
     @Published var selectedID: UUID? { didSet { ud.set(selectedID?.uuidString, forKey: "selectedTheme") } }
@@ -201,6 +202,7 @@ final class BoothSettings: ObservableObject {
         s3PublicBase = ud.string(forKey: "s3PublicBase") ?? ""
         volumeStart = ud.object(forKey: "volumeStart") as? Bool ?? false
         showStartButton = ud.object(forKey: "showStartButton") as? Bool ?? true
+        useBuiltInMusic = ud.object(forKey: "useBuiltInMusic") as? Bool ?? true
         keepOriginals = ud.object(forKey: "keepOriginals2") as? Bool ?? false
 
         var loaded: [Theme] = []
@@ -430,13 +432,32 @@ final class BoothSettings: ObservableObject {
         return folder(for: current).appendingPathComponent(n)
     }
 
-    /// Prossimo brano del tema, uno dopo l'altro (a rotazione)
+    /// Brani da ballo inclusi nell'app (Pixabay, licenza libera)
+    static var builtInTracks: [URL] {
+        (Bundle.main.urls(forResourcesWithExtension: "mp3", subdirectory: nil) ?? [])
+            .filter { $0.lastPathComponent.hasPrefix("Dance ") }
+            .sorted { $0.lastPathComponent < $1.lastPathComponent }
+    }
+
+    /// Prossimo brano: se la playlist integrata è attiva, uno a caso (mai lo stesso due volte di fila),
+    /// scegliendo tra i brani integrati e quelli del tema; altrimenti i brani del tema a rotazione.
     func nextMusicURL() -> URL? {
         let t = current
-        guard !t.musicFiles.isEmpty else { return nil }
+        let own = t.musicFiles.map { folder(for: t).appendingPathComponent($0) }
+        if useBuiltInMusic {
+            let pool = Self.builtInTracks + own
+            if !pool.isEmpty {
+                let last = ud.string(forKey: "lastMusicName")
+                let candidates = pool.count > 1 ? pool.filter { $0.lastPathComponent != last } : pool
+                let pick = candidates.randomElement() ?? pool[0]
+                ud.set(pick.lastPathComponent, forKey: "lastMusicName")
+                return pick
+            }
+        }
+        guard !own.isEmpty else { return nil }
         let key = "musicIndex-\(t.id.uuidString)"
-        let i = ud.integer(forKey: key) % t.musicFiles.count
+        let i = ud.integer(forKey: key) % own.count
         ud.set(i + 1, forKey: key)
-        return folder(for: t).appendingPathComponent(t.musicFiles[i])
+        return own[i]
     }
 }
