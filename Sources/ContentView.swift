@@ -129,10 +129,6 @@ struct ContentView: View {
         case .idle:
             VStack {
                 HStack {
-                    Text(camera.activeFPS > 0 ? "\(camera.activeFPS) fps" : "…")
-                        .font(.caption.bold())
-                        .padding(8)
-                        .background(.ultraThinMaterial, in: Capsule())
                     if let gb = freeGB, gb < 5 {
                         Text(String(format: "%.1f GB liberi", gb))
                             .font(.caption.bold())
@@ -288,7 +284,7 @@ struct ContentView: View {
         guard !settings.endAlert.isEmpty else { return }
         endNotice = settings.endAlert
         Task { @MainActor in
-            try? await Task.sleep(nanoseconds: 6_000_000_000)
+            try? await Task.sleep(nanoseconds: 10_000_000_000)
             endNotice = nil
         }
     }
