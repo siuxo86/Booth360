@@ -31,6 +31,10 @@ struct ProcessOptions {
     var musicURL: URL?
     var musicStart: Double = 0
     var outputFPS: Int = 60
+    var pulse = false
+    var flash = false
+    var vignette = false
+    var glow = false
 }
 
 enum VideoProcessor {
@@ -112,6 +116,7 @@ enum VideoProcessor {
 
         let mirror = options.mirror
         let filter = options.filter
+        let pulse = options.pulse, flash = options.flash, vignette = options.vignette, glow = options.glow
         let vc = try await AVMutableVideoComposition.videoComposition(with: comp) { request in
             let extent = request.sourceImage.extent
             var image = request.sourceImage
@@ -126,6 +131,45 @@ enum VideoProcessor {
             case .vivid: image = image.applyingFilter("CIColorControls",
                                                       parameters: [kCIInputSaturationKey: 1.5, kCIInputContrastKey: 1.1])
             case .vintage: image = image.applyingFilter("CIPhotoEffectInstant")
+            case .neon:
+                image = image.applyingFilter("CIColorControls",
+                                             parameters: [kCIInputSaturationKey: 1.7, kCIInputContrastKey: 1.15])
+                image = image.applyingFilter("CIBloom", parameters: [kCIInputRadiusKey: 10, kCIInputIntensityKey: 0.6])
+            case .cinema:
+                image = image.applyingFilter("CIColorControls",
+                                             parameters: [kCIInputSaturationKey: 0.85, kCIInputContrastKey: 1.15])
+                image = image.applyingFilter("CIVignette", parameters: [kCIInputIntensityKey: 0.9, kCIInputRadiusKey: 1.6])
+            case .warm: image = image.applyingFilter("CIPhotoEffectTransfer")
+            case .pop:
+                image = image.applyingFilter("CIColorControls",
+                                             parameters: [kCIInputSaturationKey: 1.9, kCIInputContrastKey: 1.2])
+            case .dreamy:
+                image = image.applyingFilter("CIBloom", parameters: [kCIInputRadiusKey: 14, kCIInputIntensityKey: 0.8])
+            }
+            let t = request.compositionTime.seconds
+            if glow {
+                image = image.applyingFilter("CIBloom", parameters: [kCIInputRadiusKey: 10, kCIInputIntensityKey: 0.5])
+            }
+            if vignette {
+                image = image.applyingFilter("CIVignette", parameters: [kCIInputIntensityKey: 1.0, kCIInputRadiusKey: 1.5])
+            }
+            if t.isFinite && t >= 0 {
+                let beat = 0.48   // circa 125 battiti al minuto
+                if pulse {
+                    let ph = t.truncatingRemainder(dividingBy: beat) / beat
+                    let k = max(0, 1 - ph * 2.5)
+                    let sc = 1.0 + 0.05 * k * k
+                    let cx = extent.midX, cy = extent.midY
+                    image = image.transformed(by: CGAffineTransform(translationX: cx, y: cy)
+                        .scaledBy(x: sc, y: sc).translatedBy(x: -cx, y: -cy))
+                }
+                if flash {
+                    let ph = t.truncatingRemainder(dividingBy: beat * 2) / (beat * 2)
+                    let b = 0.10 * max(0, 1 - ph * 6)
+                    if b > 0.001 {
+                        image = image.applyingFilter("CIColorControls", parameters: [kCIInputBrightnessKey: b])
+                    }
+                }
             }
             request.finish(with: image.cropped(to: extent), context: nil)
         }

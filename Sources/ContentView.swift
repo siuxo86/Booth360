@@ -322,6 +322,10 @@ struct ContentView: View {
         o.mirror = settings.mirrorVideo
         o.filter = settings.filter
         o.effect = settings.effect
+        o.pulse = settings.fxPulse
+        o.flash = settings.fxFlash
+        o.vignette = settings.fxVignette
+        o.glow = settings.fxGlow
         o.overlay = settings.overlayImage(for: theme)
         if settings.useAnimOverlay { o.animatedOverlay = settings.fileURL(.anim, for: theme) }
         if settings.useIntro {

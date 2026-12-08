@@ -42,6 +42,11 @@ enum FilterOption: String, CaseIterable, Identifiable {
     case sepia = "Seppia"
     case vivid = "Vivace"
     case vintage = "Vintage"
+    case neon = "Neon"
+    case cinema = "Cinema"
+    case warm = "Caldo"
+    case pop = "Pop"
+    case dreamy = "Sogno"
 
     var id: String { rawValue }
 }
@@ -148,6 +153,10 @@ final class BoothSettings: ObservableObject {
     @Published var s3PublicBase: String { didSet { ud.set(s3PublicBase, forKey: "s3PublicBase") } }
     @Published var volumeStart: Bool { didSet { ud.set(volumeStart, forKey: "volumeStart") } }
     @Published var showStartButton: Bool { didSet { ud.set(showStartButton, forKey: "showStartButton") } }
+    @Published var fxPulse: Bool { didSet { ud.set(fxPulse, forKey: "fxPulse") } }
+    @Published var fxFlash: Bool { didSet { ud.set(fxFlash, forKey: "fxFlash") } }
+    @Published var fxVignette: Bool { didSet { ud.set(fxVignette, forKey: "fxVignette") } }
+    @Published var fxGlow: Bool { didSet { ud.set(fxGlow, forKey: "fxGlow") } }
     @Published var useBuiltInMusic: Bool { didSet { ud.set(useBuiltInMusic, forKey: "useBuiltInMusic") } }
     @Published var keepOriginals: Bool { didSet { ud.set(keepOriginals, forKey: "keepOriginals2") } }
     @Published var themes: [Theme] { didSet { saveThemes() } }
@@ -202,6 +211,10 @@ final class BoothSettings: ObservableObject {
         s3PublicBase = ud.string(forKey: "s3PublicBase") ?? ""
         volumeStart = ud.object(forKey: "volumeStart") as? Bool ?? false
         showStartButton = ud.object(forKey: "showStartButton") as? Bool ?? true
+        fxPulse = ud.object(forKey: "fxPulse") as? Bool ?? false
+        fxFlash = ud.object(forKey: "fxFlash") as? Bool ?? false
+        fxVignette = ud.object(forKey: "fxVignette") as? Bool ?? false
+        fxGlow = ud.object(forKey: "fxGlow") as? Bool ?? false
         useBuiltInMusic = ud.object(forKey: "useBuiltInMusic") as? Bool ?? true
         keepOriginals = ud.object(forKey: "keepOriginals2") as? Bool ?? false
 

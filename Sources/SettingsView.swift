@@ -228,7 +228,18 @@ struct SettingsView: View {
                 } header: {
                     Text("Effetti e filtri")
                 } footer: {
-                    Text("Reverse: il video al contrario. Boomerang: avanti e poi indietro. L'elaborazione dura un po' di più.")
+                    Text("Reverse: il video al contrario. Boomerang: avanti e poi indietro. L'elaborazione dura un po' di più.\n\nFiltri: Bianco e nero, Seppia = colori d'epoca. Vivace e Pop = colori più forti. Vintage e Caldo = look da vecchia foto. Neon = colori accesi con un alone luminoso. Cinema = look da film con bordi scuri. Sogno = immagine morbida e luminosa.")
+                }
+
+                Section {
+                    Toggle("Zoom a ritmo di musica", isOn: $settings.fxPulse)
+                    Toggle("Lampi di luce a ritmo", isOn: $settings.fxFlash)
+                    Toggle("Bordi scuri (vignetta)", isOn: $settings.fxVignette)
+                    Toggle("Alone luminoso", isOn: $settings.fxGlow)
+                } header: {
+                    Text("Effetti extra")
+                } footer: {
+                    Text("Zoom a ritmo: l'immagine pulsa leggermente come un battito, come in discoteca. Lampi di luce: un breve lampo chiaro ogni due battiti. Bordi scuri: i lati del video si scuriscono e il centro risalta. Alone luminoso: le luci e i colori chiari brillano. Sono tutti spenti all'inizio: provali con un video di prova prima di usarli all'evento. Il ritmo è fisso (circa 125 battiti al minuto) e non segue la musica nota per nota.")
                 }
 
                 Section {
