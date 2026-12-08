@@ -49,6 +49,7 @@
   .wait { max-width:420px; margin:14px auto 0; padding:10px 14px; border:1px solid rgba(212,175,55,.45); border-radius:12px; background:rgba(212,175,55,.08); color:#f5f1e6; font-size:14px; line-height:1.4; }
   .ld { padding:46px 16px; text-align:center; color:#f5f1e6; background:#111; border-radius:12px; font-size:15px; line-height:1.5; }
   .player .ld { position:absolute; inset:0; padding:0 16px; display:flex; flex-direction:column; justify-content:center; }
+  .pp { position:absolute; inset:0; display:flex; align-items:center; justify-content:center; font-size:56px; color:#fff; text-shadow:0 2px 12px #000; pointer-events:none; }
   .ld small { color:var(--mut); }
   footer { text-align:center; color:var(--mut); font-size:12px; padding:10px 10px 36px; opacity:.8; }
 </style>
@@ -130,6 +131,14 @@ function frameHtml(id) {
 function frameFallback(img, id) {
   img.outerHTML = frameHtml(id);
 }
+function setupPlayer(box, src) {
+  box.innerHTML = '<video playsinline loop preload="auto" src="' + src + '"></video><div class="pp">▶</div>';
+  const v = box.querySelector("video"), pp = box.querySelector(".pp");
+  const sync = () => { pp.style.display = v.paused ? "flex" : "none"; };
+  v.addEventListener("play", sync); v.addEventListener("pause", sync);
+  box.onclick = () => { v.paused ? v.play().catch(() => {}) : v.pause(); };
+}
+
 async function wireSave(id, name) {
   const btn = document.getElementById("save-" + id);
   if (!btn) return;
@@ -137,12 +146,12 @@ async function wireSave(id, name) {
   let file = null;
   try { file = await prepare(id, name); }
   catch (e) {
-    if (box) box.innerHTML = '<video controls playsinline preload="metadata" src="' + media(id) + '"></video>';
+    if (box) setupPlayer(box, media(id));
     btn.disabled = false; btn.textContent = "↻ Riprova a salvare";
     btn.onclick = () => { btn.disabled = true; btn.textContent = "Preparo il video…"; if (box) box.innerHTML = '<div class="ld">⏳ Sto caricando il video… <b id="pct-' + id + '">0%</b></div>'; wireSave(id, name); };
     return;
   }
-  if (box) box.innerHTML = '<video controls playsinline preload="auto" src="' + URL.createObjectURL(file) + '#t=0.1"></video>';
+  if (box) setupPlayer(box, URL.createObjectURL(file) + '#t=0.1');
   btn.disabled = false;
   btn.textContent = "⬇ Salva in galleria";
   btn.onclick = async () => {
