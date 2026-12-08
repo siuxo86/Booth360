@@ -142,17 +142,6 @@ struct ContentView: View {
                             .background(Color.orange.opacity(0.85), in: Capsule())
                     }
                     Spacer()
-                    Menu {
-                        ForEach(settings.themes) { t in
-                            Button(t.name) { settings.selectedID = t.id }
-                        }
-                    } label: {
-                        Label(settings.current.name, systemImage: "sparkles")
-                            .font(.caption.bold())
-                            .padding(8)
-                            .background(.ultraThinMaterial, in: Capsule())
-                    }
-                    Spacer()
                     Button { showSettings = true } label: {
                         Image(systemName: "gearshape.fill")
                             .font(.title2)
