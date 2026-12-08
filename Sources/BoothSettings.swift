@@ -53,6 +53,14 @@ enum CloudProvider: String, CaseIterable, Identifiable {
     var id: String { rawValue }
 }
 
+enum EndStyle: String, CaseIterable, Identifiable {
+    case nero = "Nero e oro"
+    case oro = "Oro e festa"
+    case verde = "Verde semplice"
+
+    var id: String { rawValue }
+}
+
 enum ThemeFileKind {
     case anim, intro, outro
 
@@ -110,6 +118,11 @@ final class BoothSettings: ObservableObject {
     @Published var musicStart: Int { didSet { ud.set(musicStart, forKey: "musicStart") } }
     @Published var cloudEnabled: Bool { didSet { ud.set(cloudEnabled, forKey: "cloudEnabled") } }
     @Published var cloudProvider: CloudProvider { didSet { ud.set(cloudProvider.rawValue, forKey: "cloudProvider") } }
+    @Published var showAlerts: Bool { didSet { ud.set(showAlerts, forKey: "showAlerts") } }
+    @Published var endStyle: EndStyle { didSet { ud.set(endStyle.rawValue, forKey: "endStyle") } }
+    @Published var endSound: Bool { didSet { ud.set(endSound, forKey: "endSound") } }
+    @Published var startAlert: String { didSet { ud.set(startAlert, forKey: "startAlert") } }
+    @Published var endAlert: String { didSet { ud.set(endAlert, forKey: "endAlert") } }
     @Published var eventName: String { didSet { ud.set(eventName, forKey: "eventName") } }
     @Published var useGallery: Bool { didSet { ud.set(useGallery, forKey: "useGallery") } }
     @Published var driveClientID: String { didSet { ud.set(driveClientID, forKey: "driveClientID") } }
@@ -148,6 +161,11 @@ final class BoothSettings: ObservableObject {
         musicStart = ud.object(forKey: "musicStart") as? Int ?? 0
         cloudEnabled = ud.object(forKey: "cloudEnabled") as? Bool ?? false
         cloudProvider = CloudProvider(rawValue: ud.string(forKey: "cloudProvider") ?? "") ?? .drive
+        showAlerts = ud.object(forKey: "showAlerts") as? Bool ?? true
+        endStyle = EndStyle(rawValue: ud.string(forKey: "endStyle") ?? "") ?? .nero
+        endSound = ud.object(forKey: "endSound") as? Bool ?? true
+        startAlert = ud.string(forKey: "startAlert") ?? "Preparati! Si parte"
+        endAlert = ud.string(forKey: "endAlert") ?? "Fine! Puoi scendere 🎉"
         eventName = ud.string(forKey: "eventName") ?? ""
         useGallery = ud.object(forKey: "useGallery") as? Bool ?? true
         driveClientID = ud.string(forKey: "driveClientID") ?? ""

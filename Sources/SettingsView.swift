@@ -58,6 +58,7 @@ struct SettingsView: View {
     @State private var backupURL: URL?
     @State private var infoMessage: String?
     @StateObject private var linker = DriveLinker()
+    @State private var showEventQR = false
     @State private var confirmDelete = false
 
     private var themeBinding: Binding<UUID> {
@@ -191,6 +192,9 @@ struct SettingsView: View {
                     Toggle("Carica i video su cloud", isOn: $settings.cloudEnabled)
                     TextField("Nome dell'evento (es. Matrimonio Rossi)", text: $settings.eventName)
                     Toggle("Galleria web con QR unico", isOn: $settings.useGallery)
+                    Button("Mostra il QR dell'evento") { showEventQR = true }
+                        .disabled(!GoogleDrive.isLinked || settings.cloudProvider != .drive)
+                    NavigationLink("Eventi creati (rivedi i QR)") { EventListView() }
                     Picker("Servizio", selection: $settings.cloudProvider) {
                         ForEach(CloudProvider.allCases) { Text($0.rawValue).tag($0) }
                     }
@@ -230,6 +234,22 @@ struct SettingsView: View {
                 }
                 .textInputAutocapitalization(.never)
                 .autocorrectionDisabled()
+
+                Section {
+                    Toggle("Avvisi a schermo", isOn: $settings.showAlerts)
+                    if settings.showAlerts {
+                        Picker("Schermata di fine", selection: $settings.endStyle) {
+                            ForEach(EndStyle.allCases) { Text($0.rawValue).tag($0) }
+                        }
+                        Toggle("Suono alla fine del video", isOn: $settings.endSound)
+                        TextField("Messaggio d'inizio", text: $settings.startAlert)
+                        TextField("Messaggio di fine", text: $settings.endAlert)
+                    }
+                } header: {
+                    Text("Avvisi")
+                } footer: {
+                    Text("A inizio ripresa compare il primo messaggio, a fine ripresa il secondo a tutto schermo, verde, per 3 secondi, con un suono.")
+                }
 
                 Section {
                     Toggle("Conserva i video originali in Foto", isOn: $settings.keepOriginals)
@@ -312,6 +332,7 @@ struct SettingsView: View {
                                         set: { if !$0 { backupURL = nil } })) {
                 if let backupURL { ShareSheet(items: [backupURL]) }
             }
+            .sheet(isPresented: $showEventQR) { EventQRView(settings: settings) }
             .alert("Booth360", isPresented: Binding(get: { infoMessage != nil },
                                                     set: { if !$0 { infoMessage = nil } })) {
                 Button("OK") {}

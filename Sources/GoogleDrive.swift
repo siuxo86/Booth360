@@ -208,6 +208,26 @@ enum GoogleDrive {
         return id
     }
 
+    /// Eventi già creati (nome, id cartella), per riaprirne il QR quando serve
+    static func knownEvents() -> [(name: String, folder: String)] {
+        let prefix = "gd.folder."
+        return UserDefaults.standard.dictionaryRepresentation().compactMap { k, v in
+            guard k.hasPrefix(prefix), let f = v as? String else { return nil }
+            return (String(k.dropFirst(prefix.count)), f)
+        }.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+    }
+
+    static func cachedFolder(event: String) -> String? {
+        UserDefaults.standard.string(forKey: folderKey(event))
+    }
+
+    /// Cartella dell'evento (la crea se non esiste ancora)
+    static func eventFolder(clientID: String, secret: String, event: String) async throws -> String {
+        let token = try await accessToken(clientID: clientID, secret: secret)
+        if let f = cachedFolder(event: event) { return f }
+        return try await createFolder(token: token, event: event)
+    }
+
     struct Uploaded {
         let fileID: String
         let folderID: String

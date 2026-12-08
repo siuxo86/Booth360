@@ -16,6 +16,11 @@ struct ContentView: View {
 
     @State private var phase: Phase = .idle
     @State private var remaining = 0
+    @State private var cancelled = false
+    @State private var lastStart = Date.distantPast
+    @State private var stopBox = StopBox()
+    @State private var cancelNotice = false
+    @State private var endNotice: String?
     @State private var progress: Float = 0
     @State private var showSettings = false
     @State private var errorMessage: String?
@@ -28,8 +33,7 @@ struct ContentView: View {
     @State private var lightOn = false
     @State private var savedBrightness: CGFloat?
     @StateObject private var volume = VolumeWatcher()
-    @State private var cloudLinks: [URL: String] = [:]
-    @State private var uploadState: [URL: String] = [:]
+    @StateObject private var uploads = UploadQueue()
     @State private var pendingRaw: [URL] = []
     @State private var freeGB: Double?
 
@@ -38,11 +42,11 @@ struct ContentView: View {
             Color.black.ignoresSafeArea()
             if case .result(let url) = phase {
                 ResultView(url: url,
-                           qrURL: cloudLinks[url] ?? server.urlString,
-                           online: cloudLinks[url] != nil,
-                           status: uploadState[url],
+                           qrURL: eventLink ?? uploads.links[url.lastPathComponent] ?? server.urlString,
+                           online: eventLink != nil || uploads.links[url.lastPathComponent] != nil,
+                           status: uploadStatus(url),
                            saved: savedToPhotos,
-                           onRetry: { uploadToCloud(url) }) {
+                           onRetry: { uploads.kick() }) {
                     phase = .idle
                 }
             } else {
@@ -57,19 +61,36 @@ struct ContentView: View {
                 VolumeHost(view: volume.volumeView)
                     .frame(width: 1, height: 1)
                     .allowsHitTesting(false)
-                if settings.volumeStart, case .idle = phase {
-                    Button("") { startBooth() }
+                if settings.volumeStart {
+                    Button("") { handleRemote() }
                         .keyboardShortcut(.space, modifiers: [])
                         .frame(width: 0, height: 0)
                         .opacity(0)
                 }
             }
+            if let msg = endNotice {
+                EndOverlay(message: msg, style: settings.endStyle)
+                    .transition(.opacity)
+                .allowsHitTesting(false)
+            }
         }
+        .animation(.easeInOut(duration: 0.2), value: endNotice)
         .onAppear {
+            let st = settings
+            uploads.configProvider = {
+                guard st.cloudEnabled else { return nil }
+                return UploadConfig(provider: st.cloudProvider, s3: st.s3Config,
+                                    clientID: st.driveClientID.trimmingCharacters(in: .whitespaces),
+                                    secret: st.driveSecret.trimmingCharacters(in: .whitespaces),
+                                    event: st.eventName.trimmingCharacters(in: .whitespaces),
+                                    useGallery: st.useGallery)
+            }
+            uploads.start()
             pendingRaw = RawStore.pending()
             freeGB = FreeSpace.gb()
             volume.onPress = {
-                if case .idle = phase, !showSettings, settings.volumeStart { startBooth() }
+                guard !showSettings, settings.volumeStart else { return }
+                handleRemote()
             }
             if settings.volumeStart { volume.start() }
             camera.requestAndConfigure(targetFPS: settings.targetFPS, front: settings.useFrontCamera)
@@ -112,6 +133,12 @@ struct ContentView: View {
                             .padding(8)
                             .background(Color.red.opacity(0.8), in: Capsule())
                     }
+                    if settings.cloudEnabled && uploads.pending > 0 {
+                        Text(uploads.online ? "☁︎ \(uploads.pending) in invio" : "☁︎ \(uploads.pending) in attesa di rete")
+                            .font(.caption.bold())
+                            .padding(8)
+                            .background(Color.orange.opacity(0.85), in: Capsule())
+                    }
                     Spacer()
                     Menu {
                         ForEach(settings.themes) { t in
@@ -133,6 +160,12 @@ struct ContentView: View {
                 }
                 .padding()
 
+                if cancelNotice {
+                    Text("Video annullato: non verrà inviato")
+                        .font(.subheadline.bold())
+                        .padding(10)
+                        .background(Color.red.opacity(0.85), in: Capsule())
+                }
                 if let err = camera.errorText {
                     Text(err).padding().background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 12))
                 }
@@ -183,10 +216,19 @@ struct ContentView: View {
             }
 
         case .countdown(let n):
-            Text("\(n)")
-                .font(.system(size: 220, weight: .heavy))
-                .foregroundColor(.white)
-                .shadow(radius: 10)
+            VStack {
+                if settings.showAlerts && !settings.startAlert.isEmpty {
+                    alertBanner(settings.startAlert, color: .green)
+                        .padding(.top, 50)
+                }
+                Spacer()
+                Text("\(n)")
+                    .font(.system(size: 220, weight: .heavy))
+                    .foregroundColor(.white)
+                    .shadow(radius: 10)
+                Spacer()
+                cancelButton
+            }
 
         case .recording:
             VStack {
@@ -198,6 +240,7 @@ struct ContentView: View {
                 .background(.ultraThinMaterial, in: Capsule())
                 .padding(.top, 20)
                 Spacer()
+                cancelButton
             }
 
         case .processing:
@@ -212,6 +255,57 @@ struct ContentView: View {
         case .result:
             EmptyView()
         }
+    }
+
+    private func alertBanner(_ text: String, color: Color) -> some View {
+        Text(text)
+            .font(.system(size: 30, weight: .heavy))
+            .multilineTextAlignment(.center)
+            .foregroundColor(.white)
+            .padding(.horizontal, 24).padding(.vertical, 14)
+            .background(color.opacity(0.9), in: RoundedRectangle(cornerRadius: 20))
+            .padding(.horizontal)
+            .shadow(radius: 8)
+    }
+
+    private func showEndNotice() {
+        guard settings.showAlerts else { return }
+        if settings.endSound { Ding.play() }
+        guard !settings.endAlert.isEmpty else { return }
+        endNotice = settings.endAlert
+        Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 3_000_000_000)
+            endNotice = nil
+        }
+    }
+
+    private var cancelButton: some View {
+        Button { cancelBooth() } label: {
+            Label("Annulla il video (non verrà inviato)", systemImage: "xmark.circle.fill")
+                .font(.subheadline.bold())
+                .padding(12)
+                .background(.ultraThinMaterial, in: Capsule())
+        }
+        .padding(.bottom, 40)
+    }
+
+    /// Tasto del telecomando (volume su): avvia, oppure annulla se il video è già partito
+    private func handleRemote() {
+        switch phase {
+        case .idle:
+            startBooth()
+        case .countdown, .recording:
+            // ignora un doppio tocco involontario subito dopo l'avvio
+            if Date().timeIntervalSince(lastStart) > 1.5 { cancelBooth() }
+        default:
+            break
+        }
+    }
+
+    private func cancelBooth() {
+        cancelled = true
+        stopBox.work?.cancel()
+        if camera.isRecording { camera.stopRecording() }
     }
 
     // MARK: - Flusso: conto alla rovescia → registra → elabora → risultato
@@ -267,44 +361,23 @@ struct ContentView: View {
 
     private func uploadToCloud(_ output: URL) {
         guard settings.cloudEnabled else { return }
-        let provider = settings.cloudProvider
-        let s3 = settings.s3Config
-        let clientID = settings.driveClientID.trimmingCharacters(in: .whitespaces)
-        let secret = settings.driveSecret.trimmingCharacters(in: .whitespaces)
-        let event = settings.eventName.trimmingCharacters(in: .whitespaces)
-        let useGallery = settings.useGallery
-        if provider == .s3 && s3 == nil { return }
-        if provider == .drive && (clientID.isEmpty || !GoogleDrive.isLinked) {
-            uploadState[output] = "Upload non riuscito (Google Drive non collegato). Il QR usa la rete locale."
-            return
-        }
-        uploadState[output] = "Upload online in corso…"
-        Task { @MainActor in
-            do {
-                let link: String
-                switch provider {
-                case .drive:
-                    let up = try await GoogleDrive.upload(file: output, clientID: clientID, secret: secret,
-                                                          event: event)
-                    if useGallery {
-                        var c = URLComponents(string: "https://siuxo86.github.io/Booth360/")!
-                        c.queryItems = [URLQueryItem(name: "f", value: up.folderID),
-                                        URLQueryItem(name: "v", value: up.fileID),
-                                        URLQueryItem(name: "n", value: event.isEmpty ? nil : event)]
-                        link = c.url!.absoluteString
-                    } else {
-                        link = up.viewLink
-                    }
-                case .s3:
-                    let key = "booth/\(Int(Date().timeIntervalSince1970))-\(UUID().uuidString.prefix(8).lowercased()).mp4"
-                    link = try await S3Uploader.upload(file: output, key: key, cfg: s3!)
-                }
-                cloudLinks[output] = link
-                uploadState[output] = "Link online pronto"
-            } catch {
-                uploadState[output] = "Upload non riuscito (\(error.localizedDescription)). Il QR usa la rete locale."
-            }
-        }
+        uploads.add(output)
+    }
+
+    private var eventLink: String? {
+        guard settings.cloudEnabled, settings.cloudProvider == .drive, settings.useGallery,
+              let f = GoogleDrive.cachedFolder(event: settings.eventName.trimmingCharacters(in: .whitespaces))
+        else { return nil }
+        return Gallery.link(folder: f, event: settings.eventName.trimmingCharacters(in: .whitespaces))
+    }
+
+    private func uploadStatus(_ url: URL) -> String? {
+        guard settings.cloudEnabled else { return nil }
+        if uploads.links[url.lastPathComponent] != nil { return "Video online ✓" }
+        if uploads.pending == 0 { return nil }
+        if !uploads.online { return "In attesa di internet: il video partirà da solo appena torna la rete (\(uploads.pending) in coda)." }
+        if let e = uploads.lastError { return "Upload non riuscito (\(e)). Riprovo da solo." }
+        return "Invio online in corso… (\(uploads.pending) in coda)"
     }
 
     private func enqueue(raw: URL, options: ProcessOptions) {
@@ -336,6 +409,8 @@ struct ContentView: View {
                 return
             }
         }
+        cancelled = false
+        lastStart = Date()
         Task { @MainActor in
             do {
                 setLight(true)
@@ -343,7 +418,14 @@ struct ContentView: View {
                     for n in stride(from: settings.countdown, to: 0, by: -1) {
                         phase = .countdown(n)
                         try await Task.sleep(nanoseconds: 1_000_000_000)
+                        if cancelled { break }
                     }
+                }
+                if cancelled {
+                    setLight(false)
+                    phase = .idle
+                    showCancelNotice()
+                    return
                 }
 
                 phase = .recording
@@ -365,7 +447,16 @@ struct ContentView: View {
                 ticker.cancel()
                 setLight(false)
 
+                if cancelled {
+                    // video annullato a mano: si scarta e non viene inviato
+                    try? FileManager.default.removeItem(at: raw)
+                    phase = .idle
+                    showCancelNotice()
+                    return
+                }
+
                 let options = makeOptions(settings.current)
+                showEndNotice()
 
                 if settings.backgroundProcessing {
                     phase = .idle
@@ -392,14 +483,23 @@ struct ContentView: View {
         }
     }
 
+    private func showCancelNotice() {
+        cancelNotice = true
+        Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 2_500_000_000)
+            cancelNotice = false
+        }
+    }
+
     private func record(seconds: Int) async throws -> URL {
         try await withCheckedThrowingContinuation { continuation in
             camera.startRecording { result in
                 continuation.resume(with: result)
             }
-            DispatchQueue.main.asyncAfter(deadline: .now() + .seconds(seconds)) {
-                camera.stopRecording()
-            }
+            let work = DispatchWorkItem { camera.stopRecording() }
+            stopBox.work = work
+            DispatchQueue.main.asyncAfter(deadline: .now() + .seconds(seconds), execute: work)
+            if cancelled { work.cancel(); camera.stopRecording() }
         }
     }
 }
@@ -492,4 +592,150 @@ struct ShareSheet: UIViewControllerRepresentable {
     }
 
     func updateUIViewController(_ vc: UIActivityViewController, context: Context) {}
+}
+
+
+/// Tiene il timer di stop della registrazione, così si può annullare senza fermare un video successivo
+final class StopBox {
+    var work: DispatchWorkItem?
+}
+
+
+/// Suono di fine ripresa: due note brevi generate al volo (nessun file da aggiungere)
+enum Ding {
+    private static var player: AVAudioPlayer?
+
+    static func play() {
+        let rate = 44100
+        let count = Int(Double(rate) * 0.9)
+        var pcm = [Int16](repeating: 0, count: count)
+        for i in 0..<count {
+            let t = Double(i) / Double(rate)
+            let f = t < 0.32 ? 880.0 : 1320.0
+            let local = t < 0.32 ? t : t - 0.32
+            let env = exp(-4.0 * local) * min(1.0, local * 200)
+            pcm[i] = Int16(max(-1, min(1, sin(2 * .pi * f * t) * env)) * 24000)
+        }
+        var data = Data()
+        func u32(_ v: UInt32) { var x = v.littleEndian; data.append(Data(bytes: &x, count: 4)) }
+        func u16(_ v: UInt16) { var x = v.littleEndian; data.append(Data(bytes: &x, count: 2)) }
+        data.append("RIFF".data(using: .ascii)!); u32(UInt32(36 + count * 2))
+        data.append("WAVEfmt ".data(using: .ascii)!); u32(16); u16(1); u16(1)
+        u32(UInt32(rate)); u32(UInt32(rate * 2)); u16(2); u16(16)
+        data.append("data".data(using: .ascii)!); u32(UInt32(count * 2))
+        pcm.withUnsafeBufferPointer { data.append(Data(buffer: $0)) }
+        player = try? AVAudioPlayer(data: data)
+        player?.volume = 1.0
+        player?.play()
+    }
+}
+
+
+/// Logo dell'app (l'icona), letto dal bundle; se non c'è, un cerchio con la scritta
+enum AppLogo {
+    static var image: UIImage? {
+        guard let icons = Bundle.main.infoDictionary?["CFBundleIcons"] as? [String: Any],
+              let primary = icons["CFBundlePrimaryIcon"] as? [String: Any],
+              let files = primary["CFBundleIconFiles"] as? [String],
+              let name = files.last else { return nil }
+        return UIImage(named: name)
+    }
+}
+
+struct LogoBadge: View {
+    let size: CGFloat
+    let ring: Color
+
+    var body: some View {
+        Group {
+            if let img = AppLogo.image {
+                Image(uiImage: img).resizable().scaledToFill()
+            } else {
+                ZStack {
+                    Color.black
+                    VStack(spacing: 2) {
+                        Text("MAGIC").font(.system(size: size * 0.12, weight: .regular)).foregroundColor(.white)
+                        Text("PARTY").font(.system(size: size * 0.17, weight: .bold)).foregroundColor(Color(red: 0.83, green: 0.69, blue: 0.22))
+                        Text("BOOTH").font(.system(size: size * 0.12, weight: .regular)).foregroundColor(.white)
+                    }
+                }
+            }
+        }
+        .frame(width: size, height: size)
+        .clipShape(Circle())
+        .overlay(Circle().stroke(ring, lineWidth: 4))
+    }
+}
+
+struct EndOverlay: View {
+    let message: String
+    let style: EndStyle
+
+    private let gold = Color(red: 0.83, green: 0.69, blue: 0.22)
+
+    var body: some View {
+        ZStack {
+            switch style {
+            case .nero:
+                Color.black.opacity(0.96).ignoresSafeArea()
+                VStack(spacing: 22) {
+                    LogoBadge(size: 190, ring: gold)
+                    Rectangle().fill(gold).frame(width: 90, height: 3)
+                    Text(message)
+                        .font(.system(size: 46, weight: .heavy))
+                        .foregroundColor(gold)
+                        .multilineTextAlignment(.center)
+                }
+                .padding()
+            case .oro:
+                gold.ignoresSafeArea()
+                Confetti()
+                VStack(spacing: 22) {
+                    LogoBadge(size: 180, ring: .white)
+                    Text(message)
+                        .font(.system(size: 46, weight: .heavy))
+                        .foregroundColor(.black)
+                        .multilineTextAlignment(.center)
+                }
+                .padding()
+            case .verde:
+                Color.green.opacity(0.92).ignoresSafeArea()
+                VStack(spacing: 18) {
+                    Image(systemName: "checkmark.circle.fill")
+                        .font(.system(size: 130, weight: .bold))
+                    Text(message)
+                        .font(.system(size: 44, weight: .heavy))
+                        .multilineTextAlignment(.center)
+                }
+                .foregroundColor(.white)
+                .padding()
+            }
+        }
+    }
+}
+
+struct Confetti: View {
+    private let pieces: [(x: CGFloat, y: CGFloat, r: Double, white: Bool, round: Bool)] = (0..<28).map { i in
+        let g = Double(i)
+        return (CGFloat((sin(g * 12.9898) * 43758.5453).truncatingRemainder(dividingBy: 1)).magnitude,
+                CGFloat((sin(g * 78.233) * 12345.6789).truncatingRemainder(dividingBy: 1)).magnitude,
+                g * 37, i % 2 == 0, i % 3 == 0)
+    }
+
+    var body: some View {
+        GeometryReader { geo in
+            ForEach(0..<pieces.count, id: \.self) { i in
+                let p = pieces[i]
+                Group {
+                    if p.round { Circle() } else { RoundedRectangle(cornerRadius: 2) }
+                }
+                .foregroundColor(p.white ? .white : .black)
+                .frame(width: 12, height: 12)
+                .rotationEffect(.degrees(p.r))
+                .position(x: p.x * geo.size.width, y: p.y * geo.size.height)
+            }
+        }
+        .ignoresSafeArea()
+        .allowsHitTesting(false)
+    }
 }
