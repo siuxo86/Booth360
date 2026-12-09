@@ -91,7 +91,7 @@ final class UploadQueue: ObservableObject {
     private static func niceName(event: String) -> String {
         let f = DateFormatter()
         f.locale = Locale(identifier: "it_IT")
-        f.dateFormat = event.isEmpty ? "yyyy-MM-dd HH.mm.ss" : "HH.mm.ss"   // se c'è l'evento la data è già nel nome
+        f.dateFormat = event.isEmpty ? "yyyy-MM-dd HH\u{2236}mm" : "HH\u{2236}mm"   // se c'è l'evento la data è già nel nome
         let bad = CharacterSet(charactersIn: "/\\:*?\"<>|")
         var ev = event.components(separatedBy: bad).joined(separator: " ").trimmingCharacters(in: .whitespaces)
         if ev.isEmpty { ev = "Booth" }
