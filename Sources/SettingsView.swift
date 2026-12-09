@@ -166,17 +166,6 @@ struct SettingsView: View {
                     Text("Compare nel nome dei video, nella cartella online e nella pagina degli ospiti.")
                 }
 
-                Section("Tema evento") {
-                    Picker("Tema", selection: themeBinding) {
-                        ForEach(settings.themes) { Text($0.name).tag($0.id) }
-                    }
-                    TextField("Nome del tema", text: nameBinding)
-                    Button("Nuovo tema") { settings.addTheme() }
-                    if settings.themes.count > 1 {
-                        Button("Elimina questo tema", role: .destructive) { confirmDelete = true }
-                    }
-                }
-
                 Section {
                     Toggle("Fotocamera frontale", isOn: $settings.useFrontCamera)
                     Toggle("Specchia il video", isOn: $settings.mirrorVideo)
