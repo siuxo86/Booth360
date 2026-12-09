@@ -197,11 +197,6 @@ struct ContentView: View {
             .padding(12)
             .background(Color.red.opacity(0.9), in: RoundedRectangle(cornerRadius: 14))
             .padding(.horizontal)
-        } else if settings.cloudEnabled && settings.cloudProvider == .drive && driveChecked {
-            Text("☁︎ Google Drive collegato e funzionante ✓")
-                .font(.caption.bold())
-                .padding(.horizontal, 10).padding(.vertical, 5)
-                .background(Color.green.opacity(0.75), in: Capsule())
         }
     }
 
@@ -234,8 +229,6 @@ struct ContentView: View {
                     }
                 }
                 .padding()
-
-                driveBanner
 
                 if cancelNotice {
                     Text("Video annullato: non verrà inviato")
@@ -292,7 +285,8 @@ struct ContentView: View {
                             .background(.ultraThinMaterial, in: Capsule())
                     }
                 }
-                Color.clear.frame(height: 6)
+                driveBanner
+                    .padding(.bottom, 4)
             }
 
         case .countdown(let n):
