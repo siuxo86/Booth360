@@ -147,6 +147,10 @@ struct ContentView: View {
             secret: settings.driveSecret.trimmingCharacters(in: .whitespaces),
             event: settings.fullEventName)
         driveIssue = result
+        if let n = GoogleDrive.healNotice {
+            errorMessage = n
+            GoogleDrive.healNotice = nil
+        }
         driveChecked = true
         driveChecking = false
     }

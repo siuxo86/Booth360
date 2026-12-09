@@ -290,6 +290,9 @@ enum GoogleDrive {
 // MARK: - Controllo di salute (avvisa subito se qualcosa non va)
 
 extension GoogleDrive {
+    /// Avviso una tantum quando la cartella dell'evento è stata ricreata
+    static var healNotice: String?
+
     private static func offlineText() -> String {
         "Nessuna connessione a internet: Google Drive non è raggiungibile. I video restano nel telefono e partono da soli quando torna la rete."
     }
@@ -338,7 +341,11 @@ extension GoogleDrive {
                 let (fj, fh) = try await jsonRequest("GET",
                     "https://www.googleapis.com/drive/v3/files/\(f)?fields=id,trashed", token: token, body: nil)
                 if fh.statusCode == 404 || (fj["trashed"] as? Bool) == true {
-                    return "La cartella di questo evento su Drive è stata cancellata. I nuovi video andrebbero in una cartella nuova e il QR già stampato non li mostrerebbe."
+                    // cartella cancellata: ne creo subito una nuova e lo segnalo
+                    UserDefaults.standard.removeObject(forKey: folderKey(event))
+                    _ = try await createFolder(token: token, event: event)
+                    healNotice = "La cartella dell'evento su Drive era stata cancellata: ne ho creata una nuova. Il QR è cambiato: se l'avevi già stampato, riaprilo da Impostazioni e ristampalo."
+                    return nil
                 }
                 let (pj, ph) = try await jsonRequest("GET",
                     "https://www.googleapis.com/drive/v3/files/\(f)/permissions?fields=permissions(type,role)",
