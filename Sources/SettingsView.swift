@@ -134,25 +134,27 @@ struct SettingsView: View {
         NavigationStack {
             Form {
                 Section {
+                Button { confirmNewEvent = true } label: {
+                    Label("Crea nuovo evento", systemImage: "plus.circle.fill")
+                }
+                .confirmationDialog("Iniziare un nuovo evento?", isPresented: $confirmNewEvent, titleVisibility: .visible) {
+                    Button("Sì, nuovo evento") {
+                        GoogleDrive.forgetFolder(event: settings.fullEventName)
+                        settings.eventName = ""
+                        settings.eventDate = Date()
+                    }
+                    Button("Annulla", role: .cancel) {}
+                } message: {
+                    Text("Nome e data si azzerano e il prossimo video va in una cartella nuova su Drive. I video già caricati restano dove sono.")
+                }
+                }
+                Section {
                     TextField("Nome dell'evento (es. Matrimonio Rossi)", text: $settings.eventName)
                         .font(.headline)
                     DatePicker("Data dell'evento", selection: $settings.eventDate, displayedComponents: .date)
                     if !settings.fullEventName.isEmpty {
                         Text("Cartella online: Magic Party Booth - \(settings.fullEventName)")
                             .font(.footnote).foregroundColor(.secondary)
-                    }
-                    Button { confirmNewEvent = true } label: {
-                        Label("Crea nuovo evento", systemImage: "plus.circle.fill")
-                    }
-                    .confirmationDialog("Iniziare un nuovo evento?", isPresented: $confirmNewEvent, titleVisibility: .visible) {
-                        Button("Sì, nuovo evento") {
-                            GoogleDrive.forgetFolder(event: settings.fullEventName)
-                            settings.eventName = ""
-                            settings.eventDate = Date()
-                        }
-                        Button("Annulla", role: .cancel) {}
-                    } message: {
-                        Text("Nome e data si azzerano e il prossimo video va in una cartella nuova su Drive. I video già caricati restano dove sono.")
                     }
                     Button { showEventQR = true } label: {
                         Label("Vedi il QR code dell'evento", systemImage: "qrcode")
