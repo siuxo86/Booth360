@@ -319,12 +319,6 @@ struct ContentView: View {
                             .background(Color.orange.opacity(0.85), in: Capsule())
                     }
                 }
-                if queued > 0 {
-                    Text("Elaborazione in corso… (\(queued))")
-                        .font(.caption.bold())
-                        .padding(8)
-                        .background(.ultraThinMaterial, in: Capsule())
-                }
             }
 
         case .countdown(let n):
@@ -771,24 +765,39 @@ struct LogoBadge: View {
     let size: CGFloat
     let ring: Color
 
+    /// Logo con scritta intera su fondo nero (file EndLogo.png nel pacchetto)
+    private static let wide: UIImage? = {
+        guard let path = Bundle.main.path(forResource: "EndLogo", ofType: "png") else { return nil }
+        return UIImage(contentsOfFile: path)
+    }()
+
     var body: some View {
-        Group {
-            if let img = AppLogo.image {
-                Image(uiImage: img).resizable().scaledToFill()
-            } else {
-                ZStack {
-                    Color.black
-                    VStack(spacing: 2) {
-                        Text("MAGIC").font(.system(size: size * 0.12, weight: .regular)).foregroundColor(.white)
-                        Text("PARTY").font(.system(size: size * 0.17, weight: .bold)).foregroundColor(Color(red: 0.83, green: 0.69, blue: 0.22))
-                        Text("BOOTH").font(.system(size: size * 0.12, weight: .regular)).foregroundColor(.white)
+        if let img = Self.wide {
+            Image(uiImage: img)
+                .resizable()
+                .scaledToFit()
+                .frame(width: size * 1.9)
+                .padding(18)
+                .background(Color.black, in: RoundedRectangle(cornerRadius: 22))
+        } else {
+            Group {
+                if let icon = AppLogo.image {
+                    Image(uiImage: icon).resizable().scaledToFill()
+                } else {
+                    ZStack {
+                        Color.black
+                        VStack(spacing: 2) {
+                            Text("MAGIC").font(.system(size: size * 0.12, weight: .regular)).foregroundColor(.white)
+                            Text("PARTY").font(.system(size: size * 0.17, weight: .bold)).foregroundColor(Color(red: 0.83, green: 0.69, blue: 0.22))
+                            Text("BOOTH").font(.system(size: size * 0.12, weight: .regular)).foregroundColor(.white)
+                        }
                     }
                 }
             }
+            .frame(width: size, height: size)
+            .clipShape(Circle())
+            .overlay(Circle().stroke(ring, lineWidth: 4))
         }
-        .frame(width: size, height: size)
-        .clipShape(Circle())
-        .overlay(Circle().stroke(ring, lineWidth: 4))
     }
 }
 
