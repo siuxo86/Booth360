@@ -60,6 +60,7 @@ struct SettingsView: View {
     @State private var infoMessage: String?
     @StateObject private var linker = DriveLinker()
     @State private var showEventQR = false
+    @State private var confirmNewEvent = false
     @State private var linkMessage: String?
     @State private var shareItems: [Any] = []
     @State private var showShare = false
@@ -139,6 +140,19 @@ struct SettingsView: View {
                     if !settings.fullEventName.isEmpty {
                         Text("Cartella online: Magic Party Booth - \(settings.fullEventName)")
                             .font(.footnote).foregroundColor(.secondary)
+                    }
+                    Button { confirmNewEvent = true } label: {
+                        Label("Crea nuovo evento", systemImage: "plus.circle.fill")
+                    }
+                    .confirmationDialog("Iniziare un nuovo evento?", isPresented: $confirmNewEvent, titleVisibility: .visible) {
+                        Button("Sì, nuovo evento") {
+                            GoogleDrive.forgetFolder(event: settings.fullEventName)
+                            settings.eventName = ""
+                            settings.eventDate = Date()
+                        }
+                        Button("Annulla", role: .cancel) {}
+                    } message: {
+                        Text("Nome e data si azzerano e il prossimo video va in una cartella nuova su Drive. I video già caricati restano dove sono.")
                     }
                     Button { showEventQR = true } label: {
                         Label("Vedi il QR code dell'evento", systemImage: "qrcode")

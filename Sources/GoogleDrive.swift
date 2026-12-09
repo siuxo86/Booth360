@@ -290,6 +290,11 @@ enum GoogleDrive {
 // MARK: - Controllo di salute (avvisa subito se qualcosa non va)
 
 extension GoogleDrive {
+    /// Dimentica la cartella di un evento: al prossimo video ne viene creata una nuova
+    static func forgetFolder(event: String) {
+        UserDefaults.standard.removeObject(forKey: folderKey(event))
+    }
+
     /// Avviso una tantum quando la cartella dell'evento è stata ricreata
     static var healNotice: String?
 
