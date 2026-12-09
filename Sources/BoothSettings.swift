@@ -149,7 +149,7 @@ final class BoothSettings: ObservableObject {
         if n.isEmpty { return "" }
         let f = DateFormatter()
         f.locale = Locale(identifier: "it_IT")
-        f.dateFormat = "dd-MM-yyyy"
+        f.dateFormat = "dd\u{2215}MM\u{2215}yyyy"   // barra "∕" (simile a /, ammessa nei nomi di file e cartelle)
         return "\(n) - \(f.string(from: eventDate))"
     }
     /// Come si legge a schermo e sul video: "Nome - gg/mm/aaaa" (internamente il nome resta con i trattini, per cartella e file)
