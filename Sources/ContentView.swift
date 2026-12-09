@@ -38,6 +38,10 @@ struct ContentView: View {
     @State private var pendingRaw: [URL] = []
     @State private var didAutoRecover = false
     @State private var freeGB: Double?
+    @State private var driveIssue: String?
+    @State private var driveChecked = false
+    @State private var driveChecking = false
+    @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
         ZStack {
@@ -103,6 +107,17 @@ struct ContentView: View {
             server.start()
             UIApplication.shared.isIdleTimerDisabled = true   // schermo sempre acceso durante l'evento
         }
+        .task {
+            // controllo di Google Drive: subito, poi ogni minuto finché l'app è aperta
+            while !Task.isCancelled {
+                await checkDrive()
+                try? await Task.sleep(nanoseconds: 60_000_000_000)
+            }
+        }
+        .onChange(of: scenePhase) { if $0 == .active { Task { await checkDrive() } } }
+        .onChange(of: showSettings) { if !$0 { Task { await checkDrive() } } }
+        .onChange(of: driveIssue) { if $0 != nil { UINotificationFeedbackGenerator().notificationOccurred(.error) } }
+        .onChange(of: uploads.online) { if $0 { Task { await checkDrive() } } }
         .onChange(of: settings.targetFPS) { camera.setTargetFPS($0) }
         .onChange(of: settings.useFrontCamera) { front in
             zoom = 1
@@ -118,6 +133,75 @@ struct ContentView: View {
             Button("OK") {}
         } message: {
             Text(errorMessage ?? "")
+        }
+    }
+
+    // MARK: - Controllo Google Drive
+
+    private func checkDrive() async {
+        guard settings.cloudEnabled, settings.cloudProvider == .drive else {
+            driveIssue = nil
+            driveChecked = true
+            return
+        }
+        guard !driveChecking else { return }
+        driveChecking = true
+        let result = await GoogleDrive.healthCheck(
+            clientID: settings.driveClientID.trimmingCharacters(in: .whitespaces),
+            secret: settings.driveSecret.trimmingCharacters(in: .whitespaces),
+            event: settings.fullEventName)
+        driveIssue = result
+        driveChecked = true
+        driveChecking = false
+    }
+
+    /// Il problema più importante da mostrare adesso (nil = tutto a posto)
+    private var cloudProblem: String? {
+        if !settings.cloudEnabled {
+            return "L'invio online è DISATTIVATO: i video NON vanno su Drive. Attivalo in Impostazioni → «Carica i video su cloud»."
+        }
+        if !uploads.online {
+            return "Nessuna connessione a internet: i video restano nel telefono e partono da soli quando torna la rete."
+        }
+        if settings.cloudProvider == .drive, let d = driveIssue { return d }
+        if uploads.pending > 0, let e = uploads.lastError {
+            return "L'ultimo invio online non è riuscito (\(e)). Riprovo da solo."
+        }
+        return nil
+    }
+
+    @ViewBuilder
+    private var driveBanner: some View {
+        if let p = cloudProblem {
+            VStack(spacing: 8) {
+                Label(p, systemImage: "exclamationmark.triangle.fill")
+                    .font(.subheadline.bold())
+                    .multilineTextAlignment(.leading)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                HStack(spacing: 10) {
+                    Button { Task { await checkDrive(); uploads.kick() } } label: {
+                        Text(driveChecking ? "Controllo…" : "Ricontrolla")
+                            .font(.footnote.bold())
+                            .padding(.horizontal, 12).padding(.vertical, 6)
+                            .background(Color.white.opacity(0.25), in: Capsule())
+                    }
+                    Button { showSettings = true } label: {
+                        Text("Apri impostazioni")
+                            .font(.footnote.bold())
+                            .padding(.horizontal, 12).padding(.vertical, 6)
+                            .background(Color.white.opacity(0.25), in: Capsule())
+                    }
+                    Spacer()
+                }
+            }
+            .padding(12)
+            .background(Color.red.opacity(0.9), in: RoundedRectangle(cornerRadius: 14))
+            .padding(.horizontal)
+        } else if settings.cloudEnabled && settings.cloudProvider == .drive && driveChecked {
+            Text("☁︎ Google Drive collegato e funzionante ✓")
+                .font(.caption.bold())
+                .padding(.horizontal, 10).padding(.vertical, 5)
+                .background(Color.green.opacity(0.75), in: Capsule())
         }
     }
 
@@ -150,6 +234,8 @@ struct ContentView: View {
                     }
                 }
                 .padding()
+
+                driveBanner
 
                 if cancelNotice {
                     Text("Video annullato: non verrà inviato")

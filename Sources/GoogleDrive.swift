@@ -286,3 +286,98 @@ enum GoogleDrive {
         return Uploaded(fileID: id, folderID: folder!)
     }
 }
+
+// MARK: - Controllo di salute (avvisa subito se qualcosa non va)
+
+extension GoogleDrive {
+    private static func offlineText() -> String {
+        "Nessuna connessione a internet: Google Drive non è raggiungibile. I video restano nel telefono e partono da soli quando torna la rete."
+    }
+
+    /// Controlla tutta la catena: dati inseriti, collegamento, accesso, cartella dell'evento, spazio e pagina della galleria.
+    /// Restituisce nil se è tutto a posto, altrimenti il problema in italiano semplice.
+    static func healthCheck(clientID: String, secret: String, event: String) async -> String? {
+        if clientID.isEmpty || secret.isEmpty {
+            return "Mancano l'ID client o il segreto di Google. Apri Impostazioni → Google Drive e inseriscili."
+        }
+        guard isLinked else {
+            return "Google Drive NON è collegato. Apri Impostazioni → Google Drive e premi «Collega Google Drive»."
+        }
+        let token: String
+        do {
+            token = try await accessToken(clientID: clientID, secret: secret)
+        } catch is URLError {
+            return offlineText()
+        } catch {
+            let m = error.localizedDescription.lowercased()
+            if m.contains("expired") || m.contains("revoked") || m.contains("invalid_grant") {
+                return "Il collegamento a Google Drive è scaduto. Apri Impostazioni → Google Drive e ricollegalo."
+            }
+            if m.contains("invalid_client") || m.contains("unauthorized") {
+                return "L'ID client o il segreto di Google non sono validi. Controllali in Impostazioni → Google Drive."
+            }
+            return "Google Drive non risponde: \(error.localizedDescription)"
+        }
+
+        do {
+            let (j, http) = try await jsonRequest("GET",
+                "https://www.googleapis.com/drive/v3/files?pageSize=1&fields=files(id)", token: token, body: nil)
+            if http.statusCode == 401 {
+                return "Google rifiuta l'accesso. Apri Impostazioni → Google Drive e ricollegalo."
+            }
+            if !(200..<300).contains(http.statusCode) {
+                let m = message(j)
+                let low = m.lowercased()
+                if low.contains("not been used") || low.contains("disabled") {
+                    return "Google Drive API non è attiva nel progetto Google Cloud. Va attivata, poi riprova."
+                }
+                return "Google Drive risponde con un errore: \(m)"
+            }
+
+            if let f = cachedFolder(event: event) {
+                let (fj, fh) = try await jsonRequest("GET",
+                    "https://www.googleapis.com/drive/v3/files/\(f)?fields=id,trashed", token: token, body: nil)
+                if fh.statusCode == 404 || (fj["trashed"] as? Bool) == true {
+                    return "La cartella di questo evento su Drive è stata cancellata. I nuovi video andrebbero in una cartella nuova e il QR già stampato non li mostrerebbe."
+                }
+                let (pj, ph) = try await jsonRequest("GET",
+                    "https://www.googleapis.com/drive/v3/files/\(f)/permissions?fields=permissions(type,role)",
+                    token: token, body: nil)
+                if (200..<300).contains(ph.statusCode) {
+                    var isPublic = false
+                    for p in (pj["permissions"] as? [[String: Any]]) ?? [] where (p["type"] as? String) == "anyone" {
+                        isPublic = true
+                    }
+                    if !isPublic {
+                        return "La cartella dell'evento non è visibile con il link: gli ospiti non vedrebbero i video dal QR."
+                    }
+                }
+            }
+
+            let (qj, qh) = try await jsonRequest("GET",
+                "https://www.googleapis.com/drive/v3/about?fields=storageQuota", token: token, body: nil)
+            if (200..<300).contains(qh.statusCode), let q = qj["storageQuota"] as? [String: Any],
+               let lim = Double((q["limit"] as? String) ?? ""), let use = Double((q["usage"] as? String) ?? ""),
+               lim > 0, lim - use < 1_000_000_000 {
+                return "Lo spazio su Google Drive è quasi finito (meno di 1 GB liberi). I video potrebbero non essere caricati."
+            }
+        } catch is URLError {
+            return offlineText()
+        } catch {
+            return "Google Drive non risponde: \(error.localizedDescription)"
+        }
+
+        var galleryReq = URLRequest(url: URL(string: Gallery.base)!)
+        galleryReq.timeoutInterval = 10
+        galleryReq.cachePolicy = .reloadIgnoringLocalCacheData
+        do {
+            let (_, resp) = try await URLSession.shared.data(for: galleryReq)
+            if let h = resp as? HTTPURLResponse, !(200..<300).contains(h.statusCode) {
+                return "La pagina della galleria per gli ospiti non risponde (errore \(h.statusCode)): il QR non funzionerebbe."
+            }
+        } catch {
+            return "La pagina della galleria per gli ospiti non si apre: il QR potrebbe non funzionare."
+        }
+        return nil
+    }
+}
