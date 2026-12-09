@@ -434,7 +434,7 @@ struct ContentView: View {
         o.flash = settings.fxFlash
         o.vignette = settings.fxVignette
         o.glow = settings.fxGlow
-        let evText = settings.fullEventName.replacingOccurrences(of: " - ", with: "\n")
+        let evText = settings.displayEventName.replacingOccurrences(of: " - ", with: "\n")
         o.overlayText = (settings.fxText && !evText.isEmpty) ? evText : nil
         o.overlay = settings.overlayImage(for: theme)
         if settings.useAnimOverlay { o.animatedOverlay = settings.fileURL(.anim, for: theme) }

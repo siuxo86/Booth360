@@ -152,6 +152,15 @@ final class BoothSettings: ObservableObject {
         f.dateFormat = "dd-MM-yyyy"
         return "\(n) - \(f.string(from: eventDate))"
     }
+    /// Come si legge a schermo e sul video: "Nome - gg/mm/aaaa" (internamente il nome resta con i trattini, per cartella e file)
+    var displayEventName: String {
+        let n = eventName.trimmingCharacters(in: .whitespaces)
+        if n.isEmpty { return "" }
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "it_IT")
+        f.dateFormat = "dd/MM/yyyy"
+        return "\(n) - \(f.string(from: eventDate))"
+    }
     @Published var useGallery: Bool { didSet { ud.set(useGallery, forKey: "useGallery") } }
     @Published var driveClientID: String { didSet { ud.set(driveClientID, forKey: "driveClientID") } }
     @Published var driveSecret: String { didSet { ud.set(driveSecret, forKey: "driveSecret") } }

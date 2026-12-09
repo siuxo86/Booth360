@@ -240,7 +240,7 @@ struct EventQRView: View {
         NavigationView {
             ScrollView {
                 VStack(spacing: 16) {
-                    Text(settings.fullEventName.isEmpty ? "Magic Party Booth" : settings.fullEventName)
+                    Text(settings.displayEventName.isEmpty ? "Magic Party Booth" : settings.displayEventName)
                         .font(.title2.bold())
                     if let link, let qr = QRCode.image(from: link) {
                         Image(uiImage: qr)
