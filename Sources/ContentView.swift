@@ -325,18 +325,6 @@ struct ContentView: View {
                         .padding(8)
                         .background(.ultraThinMaterial, in: Capsule())
                 }
-                if let url = lastResult {
-                    Button {
-                        savedToPhotos = lastSaved
-                        lastResult = nil
-                        phase = .result(url)
-                    } label: {
-                        Label("Ultimo video pronto", systemImage: "play.circle.fill")
-                            .font(.subheadline.bold())
-                            .padding(10)
-                            .background(.ultraThinMaterial, in: Capsule())
-                    }
-                }
             }
 
         case .countdown(let n):
@@ -351,7 +339,7 @@ struct ContentView: View {
                     .foregroundColor(.white)
                     .shadow(radius: 10)
                 Spacer()
-                cancelButton
+                if !settings.volumeStart { cancelButton }
             }
 
         case .recording:
@@ -364,7 +352,7 @@ struct ContentView: View {
                 .background(.ultraThinMaterial, in: Capsule())
                 .padding(.top, 20)
                 Spacer()
-                cancelButton
+                if !settings.volumeStart { cancelButton }
             }
 
         case .processing:
