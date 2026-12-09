@@ -81,6 +81,7 @@ struct ContentView: View {
             }
         }
         .animation(.easeInOut(duration: 0.2), value: endNotice)
+        .overlay(alignment: .bottom) { bottomNotices }
         .onAppear {
             let st = settings
             uploads.configProvider = {
@@ -128,17 +129,12 @@ struct ContentView: View {
             if on { volume.start() } else { volume.stop() }
         }
         .sheet(isPresented: $showSettings) { SettingsView(settings: settings) }
-        .alert("Errore", isPresented: Binding(get: { errorMessage != nil },
-                                              set: { if !$0 { errorMessage = nil } })) {
-            Button("OK") {}
-        } message: {
-            Text(errorMessage ?? "")
-        }
     }
 
     // MARK: - Controllo Google Drive
 
     private func checkDrive() async {
+        freeGB = FreeSpace.gb()
         guard settings.cloudEnabled, settings.cloudProvider == .drive else {
             driveIssue = nil
             driveChecked = true
@@ -168,6 +164,65 @@ struct ContentView: View {
             return "L'ultimo invio online non è riuscito (\(e)). Riprovo da solo."
         }
         return nil
+    }
+
+    private func notice(_ text: String, dismiss: (() -> Void)? = nil, retry: Bool = false,
+                        color: Color = Color.red) -> some View {
+        VStack(spacing: 8) {
+            Label(text, systemImage: "exclamationmark.triangle.fill")
+                .font(.subheadline.bold())
+                .multilineTextAlignment(.leading)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            HStack(spacing: 10) {
+                if retry {
+                    Button { Task { await checkDrive(); uploads.kick() } } label: {
+                        Text(driveChecking ? "Controllo…" : "Ricontrolla")
+                            .font(.footnote.bold())
+                            .padding(.horizontal, 12).padding(.vertical, 6)
+                            .background(Color.white.opacity(0.25), in: Capsule())
+                    }
+                    Button { showSettings = true } label: {
+                        Text("Apri impostazioni")
+                            .font(.footnote.bold())
+                            .padding(.horizontal, 12).padding(.vertical, 6)
+                            .background(Color.white.opacity(0.25), in: Capsule())
+                    }
+                }
+                if let dismiss {
+                    Button(action: dismiss) {
+                        Text("OK, ho capito")
+                            .font(.footnote.bold())
+                            .padding(.horizontal, 12).padding(.vertical, 6)
+                            .background(Color.white.opacity(0.25), in: Capsule())
+                    }
+                }
+                Spacer()
+            }
+        }
+        .padding(12)
+        .background(color.opacity(0.92), in: RoundedRectangle(cornerRadius: 14))
+        .padding(.horizontal)
+    }
+
+    /// Tutti gli avvisi in basso: non bloccano mai, si può sempre proseguire
+    @ViewBuilder
+    private var bottomNotices: some View {
+        VStack(spacing: 8) {
+            if let e = errorMessage {
+                notice(e, dismiss: { errorMessage = nil })
+            }
+            if let e = camera.errorText {
+                notice("Fotocamera: \(e)")
+            }
+            if let gb = freeGB, gb < 5 {
+                notice(String(format: "Spazio sul telefono quasi finito: %.1f GB liberi. Libera spazio prima che finisca, altrimenti i video non si salvano.", gb),
+                       color: gb < 1.5 ? Color.red : Color.orange)
+            }
+            if let p = cloudProblem {
+                notice(p, retry: true)
+            }
+        }
+        .padding(.bottom, 6)
     }
 
     @ViewBuilder
@@ -236,9 +291,6 @@ struct ContentView: View {
                         .padding(10)
                         .background(Color.red.opacity(0.85), in: Capsule())
                 }
-                if let err = camera.errorText {
-                    Text(err).padding().background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 12))
-                }
                 Spacer()
                 if settings.showZoom {
                     HStack {
@@ -285,8 +337,6 @@ struct ContentView: View {
                             .background(.ultraThinMaterial, in: Capsule())
                     }
                 }
-                driveBanner
-                    .padding(.bottom, 4)
             }
 
         case .countdown(let n):
@@ -495,10 +545,6 @@ struct ContentView: View {
     private func startBooth() {
         if let gb = FreeSpace.gb() {
             freeGB = gb
-            if gb < 1.5 {
-                errorMessage = String(format: "Spazio insufficiente: solo %.1f GB liberi. Libera spazio sull'iPhone prima di registrare.", gb)
-                return
-            }
         }
         cancelled = false
         lastStart = Date()
