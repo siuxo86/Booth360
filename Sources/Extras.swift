@@ -95,15 +95,22 @@ final class VolumeWatcher: NSObject, ObservableObject {
     var onPress: (() -> Void)?
     private var observation: NSKeyValueObservation?
     private let target: Float = 0.5
+    /// Diventa vero solo quando siamo certi che il volume è stato davvero portato al valore neutro:
+    /// finché non lo è, ignoriamo le variazioni per non perdere la prima pressione dell'utente
+    /// né, all'opposto, scambiarla per "rumore" se il volume era già vicino al 50% per altri motivi.
+    private var isPrimed = false
+    private var primeAttempts = 0
 
     func start() {
         stop()
         let session = AVAudioSession.sharedInstance()
         try? session.setCategory(.ambient, options: [.mixWithOthers])
         try? session.setActive(true)
-        setVolume(target)
+        isPrimed = false
+        primeAttempts = 0
+        tryPrime()
         observation = session.observe(\.outputVolume, options: [.new]) { [weak self] s, _ in
-            guard let self else { return }
+            guard let self, self.isPrimed else { return }
             if abs(s.outputVolume - self.target) < 0.02 { return }
             DispatchQueue.main.async {
                 self.setVolume(self.target)
@@ -115,10 +122,32 @@ final class VolumeWatcher: NSObject, ObservableObject {
     func stop() {
         observation?.invalidate()
         observation = nil
+        isPrimed = false
     }
 
-    private func setVolume(_ v: Float) {
-        (volumeView.subviews.first { $0 is UISlider } as? UISlider)?.value = v
+    /// Porta il volume al valore neutro e verifica che sia riuscito davvero, riprovando se
+    /// il controllo di sistema non era ancora pronto (può succedere nell'istante in cui l'app appare).
+    private func tryPrime() {
+        primeAttempts += 1
+        let session = AVAudioSession.sharedInstance()
+        let found = setVolume(target)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { [weak self] in
+            guard let self else { return }
+            if found, abs(session.outputVolume - self.target) < 0.05 {
+                self.isPrimed = true   // confermato: da qui in poi una variazione è una vera pressione
+            } else if self.primeAttempts < 16 {
+                self.tryPrime()        // riprova per qualche secondo
+            } else {
+                self.isPrimed = true   // non blocchiamo l'avvio all'infinito: procedo comunque
+            }
+        }
+    }
+
+    @discardableResult
+    private func setVolume(_ v: Float) -> Bool {
+        guard let slider = volumeView.subviews.first(where: { $0 is UISlider }) as? UISlider else { return false }
+        slider.value = v
+        return true
     }
 }
 
