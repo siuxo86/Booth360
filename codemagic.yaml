@@ -1,0 +1,30 @@
+workflows:
+  ios-workflow:
+    name: Build IPA
+    max_build_duration: 60
+    instance_type: mac_mini_m2
+    environment:
+      xcode: latest
+    scripts:
+      - name: Installa XcodeGen
+        script: brew install xcodegen
+      - name: Genera il progetto Xcode
+        script: xcodegen generate
+      - name: Compila (senza firma)
+        script: |
+          xcodebuild \
+            -project Booth360.xcodeproj \
+            -scheme Booth360 \
+            -configuration Release \
+            -sdk iphoneos \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY=""
+      - name: Crea il file IPA
+        script: |
+          mkdir Payload
+          cp -R build/Build/Products/Release-iphoneos/Booth360.app Payload/
+          zip -r -q Booth360.ipa Payload
+    artifacts:
+      - Booth360.ipa
