@@ -2,7 +2,7 @@ workflows:
   ios-workflow:
     name: Build IPA
     max_build_duration: 60
-    instance_type: mac_mini_m2
+    instance_type: mac_mini_m4
     environment:
       xcode: latest
     scripts:
